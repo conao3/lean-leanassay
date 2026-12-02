@@ -33,6 +33,9 @@ change what `f` returns on an input that satisfies a theorem's hypotheses.
 It doesn't need the proofs: it decides the statements on concrete inputs, so it also works on
 theorems that are still `sorry`.
 
+The name pairs `lean` with `assay`, the test of a metal's purity, sharing the same testing metaphor
+as [rust-lsp-touchstone](https://github.com/conao3/rust-lsp-touchstone).
+
 ```lean
 import Assay
 import MyProject.Progress
