@@ -362,8 +362,8 @@ def assay (fns : Array Name) (named : Option (Array Name)) (ref : Syntax) : Comm
           let usable := match b with | .ran s => s.counterexample.isNone | _ => false
           if !usable || differs.isSome then continue
           let some stmt ← liftTermElabM (do differsUnder renamed (← specialize c.statement)) | continue
-          compared := true
           if let .ran s ← runClause stmt count deadline then
+            if s.held > 0 then compared := true
             if s.timedOut then timedOut := true
             differs := s.counterexample.map (c.label, ·)
         match differs with
