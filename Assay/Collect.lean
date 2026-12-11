@@ -17,9 +17,8 @@ def moduleOf (env : Environment) (n : Name) : Name :=
   | none => env.mainModule
 
 /-- Whether a theorem is one that Lean generated (equation lemmas, induction principles, …). -/
-def isGenerated (env : Environment) (fns : Array Name) (n : Name) : Bool :=
-  n.isInternalDetail || fns.contains n.getPrefix || isReservedName env n || isAuxRecursor env n
-    || isNoConfusion env n
+def isGenerated (env : Environment) (n : Name) : Bool :=
+  n.isInternalDetail || isReservedName env n || isAuxRecursor env n || isNoConfusion env n
 
 /-- The definitions of propositions (`def P : Prop`, `def Q (x : α) : Prop`) in the given modules. -/
 def propDefsIn (mods : Array Name) : MetaM NameSet := do
@@ -58,7 +57,7 @@ def theoremsAbout (fns : Array Name) : MetaM (Array Name) := do
   let mut found : Array (Name × Nat) := #[]
   for (n, info) in env.constants.toList do
     let .thmInfo _ := info | continue
-    if isGenerated env fns n || !mods.contains (moduleOf env n) then continue
+    if isGenerated env n || !mods.contains (moduleOf env n) then continue
     let expanded ← deltaExpand (← getConstInfo n).type propDefs.contains
     if !expanded.getUsedConstants.any fns.contains then continue
     let line := (← findDeclarationRanges? n).map (·.range.pos.line) |>.getD 0
