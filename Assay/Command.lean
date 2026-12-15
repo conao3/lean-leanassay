@@ -292,7 +292,7 @@ def assay (fns : Array Name) (named : Option (Array Name)) (ref : Syntax) : Comm
     | .ran s =>
       if s.counterexample.isSome then warnings := warnings.push m!"{c.label} fails on the original functions"
       else if s.held == 0 && !s.timedOut then warnings := warnings.push m!"{c.label}: no input satisfies the hypotheses; the theorem may be vacuous"
-    | .untestable _ => pure ()
+    | .untestable r => warnings := warnings.push m!"{c.label} is not executable, so no broken version is run against it: {r}"
   let mut results := #[]
   for f in fns do
     let chain ← liftCoreM <| chainTo roots statements f
@@ -395,6 +395,13 @@ def assay (fns : Array Name) (named : Option (Array Name)) (ref : Syntax) : Comm
   for f in fns do
     if !results.any fun r => r.mutant.fn == f && r.verdict matches .killed then
       warnings := warnings.push m!"no broken version of `{f}` was killed; the theorems are not shown to constrain it"
+  for c in clauses, o in baseline, i in [0:clauses.size] do
+    let .ran s := o | continue
+    if s.counterexample.isSome || s.held == 0 || s.timedOut then continue
+    let cellIs (p : Cell → Bool) (r : MutantResult) := (r.cells[i]?.map p).getD false
+    if results.any (cellIs (· matches .killed _)) then continue
+    if results.any fun r => r.verdict matches .killed && cellIs (· matches .held) r then
+      warnings := warnings.push m!"{c.label} killed no broken version, while the other theorems killed some it held on; it is not shown to constrain the functions"
   for w in warnings do
     logWarningAt ref w
   for h in holes do

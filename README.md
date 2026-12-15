@@ -93,7 +93,7 @@ For `#assay f g …`:
      `h : f_precond xs`). A column computes its conclusion only on inputs that satisfy the
      hypotheses, with the proofs replaced by the axiom `Assay.assumed`, which the compiler erases.
 2. It runs every column on the original functions. A column that fails on the original or isn't
-   executable is reported, and is `?` for every broken version it depends on, so that such a
+   executable gets a warning, and is `?` for every broken version it depends on, so that such a
    version isn't reported as a hole. A column whose hypotheses no input satisfies is reported as
    possibly vacuous.
 3. It breaks each function:
@@ -126,9 +126,14 @@ Each broken version has `assay.timeout` milliseconds to run the columns. A versi
 killed before then is reported as `timeout`.
 
 A function none of whose broken versions is killed gets a warning: the theorems are not shown to
-constrain it. With the warnings for holes and for hypotheses that no input satisfies, this makes
-`lake build --wfail` on a file of `#assay` commands a check that the theorems about each audited
-function rule out a broken version and leave no hole among the versions tried.
+constrain it. A column that kills no broken version also gets a warning when it held on a version
+that another column killed, such as a tautology next to a theorem that kills every version. A
+column that timed out or found no satisfying input on the original, or that held only on versions
+reported as `untested`, `timeout` or `HOLE`, gets no such warning: the other warnings cover it.
+With the warnings for holes, for columns that aren't executable and for hypotheses that no input
+satisfies, this makes `lake build --wfail` on a file of `#assay` commands a check that the
+theorems about each audited function run, rule out a broken version, each rule one out when the
+others do, and leave no hole among the versions tried.
 
 Inputs are random, from a fixed seed, so a run always gives the same table. When every binder has
 a type whose constructors have no fields, and the product of their sizes is at most
@@ -202,7 +207,9 @@ which adds the theorems that kill the holes `#assay` found in the earlier files.
 precondition proof, a property stated as `def P : Prop`, and a theorem in another module than the
 function, about a function that calls it (`Split/`), and the shapes of statements that run without a
 `Decidable` instance, over a type variable (`Shapes.lean`), and a function whose output has no
-decidable equality (`Uncompared.lean`). `Examples/Verina/A35.lean` is the
+decidable equality (`Uncompared.lean`), and a theorem that isn't executable (`Untestable.lean`) or
+kills no broken version (`ZeroKill.lean`) next to theorems that kill them all.
+`Examples/Verina/A35.lean` is the
 task `verina_advanced_35` of [VERINA](https://github.com/sunblaze-ucb/verina) at commit `66b3ce5`,
 without its benchmark markers.
 
