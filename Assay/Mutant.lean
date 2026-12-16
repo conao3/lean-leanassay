@@ -135,10 +135,10 @@ def armMutants (src : SourceFile) (fn : Name) (alts : Array Syntax) : Array Muta
   let arms := alts.filterMap fun alt =>
     let pats := alt[1].getArgs
     if pats.size != 1 then none
-    else some (pats[0]!.getArgs.filter (fun p => !p.isAtom), alt[3]!)
-  let results := arms.map fun (_, rhs) => textOf src rhs
+    else some (alt, pats[0]!.getArgs.filter (fun p => !p.isAtom), alt[3]!)
+  let results := arms.map fun (_, _, rhs) => textOf src rhs
   let mut out := #[]
-  for (pats, rhs) in arms do
+  for (_, pats, rhs) in arms do
     let mine := textOf src rhs
     let mut tried : Array String := #[mine]
     for other in results do
@@ -149,27 +149,29 @@ def armMutants (src : SourceFile) (fn : Name) (alts : Array Syntax) : Array Muta
         out := out.push {
           fn, change := .edits #[e]
           label := s!"{posOf src (rhs.getPos?.getD 0)}: | {short patText} => {short mine} ↦ {short other}" }
-  let some catchAll := arms.findIdx? (fun (pats, _) => pats.all isWildcard) | return out
+  let some catchAll := arms.findIdx? (fun (_, pats, _) => pats.all isWildcard) | return out
   if arms.isEmpty then return out
-  let width := arms[0]!.1.size
-  if !arms.all (·.1.size == width) then return out
+  let width := arms[0]!.2.1.size
+  if !arms.all (·.2.1.size == width) then return out
   let columns := (List.range width).toArray.map fun c =>
-    arms.foldl (fun acc (pats, _) =>
+    arms.foldl (fun acc (_, pats, _) =>
       let p := pats[c]!
       let t := textOf src p
       if isWildcard p || acc.contains t then acc else acc.push t) #[]
-  let existing := arms.map fun (pats, _) => pats.map (textOf src)
+  let existing := arms.map fun (_, pats, _) => pats.map (textOf src)
   let combos := columns.foldl (fun acc col =>
     acc.flatMap fun pre => col.map (pre.push ·)) #[#[]]
-  let catchRhs := textOf src arms[catchAll]!.2
-  let some at_ := alts[catchAll]!.getPos? | return out
+  let (alt, _, rhs) := arms[catchAll]!
+  let catchRhs := textOf src rhs
+  let some at_ := alt.getPos? | return out
+  let indent := "".pushn ' ' ((FileMap.ofString src.text).toPosition at_).column
   for combo in combos do
     if combo.size != width || existing.contains combo then continue
     let mut tried : Array String := #[catchRhs]
     for r in results do
       if tried.contains r then continue
       tried := tried.push r
-      let arm := s!"| {", ".intercalate combo.toList} => {r}\n  "
+      let arm := s!"| {", ".intercalate combo.toList} => {r}\n{indent}"
       out := out.push {
         fn, change := .edits #[{ start := at_, stop := at_, replacement := arm }]
         label := s!"{posOf src at_}: add | {", ".intercalate combo.toList} => {short r}" }

@@ -32,6 +32,8 @@ structure Summary where
   held : Nat := 0
   /-- Inputs that did not satisfy the hypotheses. -/
   discarded : Nat := 0
+  /-- Attempts for which a generator failed, before any hypotheses could be checked. -/
+  generationFailures : Nat := 0
   /-- The first input that satisfied every hypothesis but not the conclusion, one string per binder. -/
   counterexample : Option (List String) := none
   /-- Whether every value of the input types was tried. -/
@@ -82,7 +84,9 @@ def runRandom (gen : Gen (Verdict × Thunk (List String))) (count maxSize seed d
       s := s.add v shown
       if s.counterexample.isSome then return s
     | Except.error _ =>
-      s := { s with discarded := s.discarded + 1 }
+      -- The generator returns no updated state on failure. Do not retry the same draw.
+      stdGen := (RandomGen.next stdGen).2
+      s := { s with generationFailures := s.generationFailures + 1 }
   return s
 
 /-- Draws one value of a sampleable type. -/

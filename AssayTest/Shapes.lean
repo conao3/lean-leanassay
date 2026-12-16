@@ -17,11 +17,11 @@ indexOf: 7:65: + ↦ -                     ·   -   -    HOLE
 indexOf: 7:67: 1 ↦ 2                     ·   -   -    HOLE
 indexOf: 7:67: 1 ↦ 0                     ·   -   -    HOLE
 toNatOk := fun _ => default              -   ✗   ✗    killed
-toNatOk: 16:17: swap the branches of if  -   ✗   ✗    killed
-toNatOk: 16:8: swap the operands of <    -   ✗   ✗    killed
-toNatOk: 16:8: < ↦ ≤                     -   ✗   ✗    killed
-toNatOk: 16:8: < ↦ >                     -   ✗   ✗    killed
-toNatOk: 16:10: 0 ↦ 1                    -   ✗   ✗    killed
+toNatOk: 23:17: swap the branches of if  -   ✗   ✗    killed
+toNatOk: 23:8: swap the operands of <    -   ✗   ✗    killed
+toNatOk: 23:8: < ↦ ≤                     -   ✗   ✗    killed
+toNatOk: 23:8: < ↦ >                     -   ✗   ✗    killed
+toNatOk: 23:10: 0 ↦ 1                    -   ✗   ✗    killed
 
 16 mutants: 10 killed, 4 holes, 0 untested, 0 equivalent, 0 timed out, 2 stillborn
 ---

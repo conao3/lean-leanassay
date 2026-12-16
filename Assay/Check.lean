@@ -94,15 +94,22 @@ inductive Outcome where
 /-- The values of a type when it is an enumeration (every constructor has no fields) or `Bool`. -/
 def enumValues? (ty : Expr) : MetaM (Option (Array Expr)) := do
   let ty ← whnfR ty
-  let .const n _ := ty | return none
+  let .const n us := ty | return none
   let some (.inductInfo info) := (← getEnv).find? n | return none
   if info.numParams != 0 || info.numIndices != 0 then return none
   let mut vals := #[]
   for c in info.ctors do
     let some (.ctorInfo ci) := (← getEnv).find? c | return none
     if ci.numFields != 0 then return none
-    vals := vals.push (mkConst c)
+    vals := vals.push (mkConst c us)
   return some vals
+
+/-- A finite quantifier's domain, limited by the same option as exhaustive input enumeration. -/
+def enumDomain? (ty : Expr) : MetaM (Option Expr) := do
+  if ← isProp ty then return none
+  let some vals ← enumValues? ty | return none
+  if vals.size > assay.enumLimit.get (← getOptions) then return none
+  return some (← mkListLit ty vals.toList)
 
 /-- The conjuncts of a proposition. -/
 partial def conjuncts (e : Expr) : Array Expr :=
@@ -153,7 +160,8 @@ mutual
 otherwise computed part by part. `∧`, `∨`, `¬`, `→` and `↔` are computed from their parts,
 `∃ xs, e = c … xs ∧ Q xs` by matching `e` on the constructor `c`, `∃ x, x ∈ l ∧ Q x` with
 `List.any`, `∀ x, x ∈ l → Q x` with `List.all`, a `match` on a value of a non-recursive type
-by matching it, and a non-recursive definition by unfolding it.
+by matching it, and a non-recursive definition by unfolding it. Quantifiers over small enums run over
+all constructors.
 The error names a part that is not decidable. -/
 partial def boolOf (p : Expr) : MetaM Expr := do
   let mut p := (← instantiateMVars p).consumeMData
@@ -167,15 +175,23 @@ partial def boolOf (p : Expr) : MetaM Expr := do
     return mkApp (mkConst ``not) (mkApp2 (mkConst ``xor) (← boolOf p.appFn!.appArg!) (← boolOf p.appArg!))
   if p.isAppOfArity ``Exists 2 then
     if let some b ← existsOf p then return b
+    let pred := p.appArg!
+    let ty := p.appFn!.appArg!
+    if let some domain ← enumDomain? ty then
+      return ← withLocalDeclD `x ty fun x => do
+        mkAppM ``List.any #[domain, ← mkLambdaFVars #[x] (← boolOf (mkApp pred x))]
   if let .forallE n ty body bi := p then
     if !body.hasLooseBVars && (← isProp ty) then
       return mkApp2 (mkConst ``or) (mkApp (mkConst ``not) (← boolOf ty)) (← boolOf body)
     let r ← withLocalDecl n bi ty fun x => do
       let b := body.instantiate1 x
-      let .forallE _ h q _ := b | return none
-      if q.hasLooseBVars then return none
-      let some l := memOf x h | return none
-      return some (← mkAppM ``List.all #[l, ← mkLambdaFVars #[x] (← boolOf q)])
+      if let .forallE _ h q _ := b then
+        if !q.hasLooseBVars then
+          if let some l ← memOf x h then
+            return some (← mkAppM ``List.all #[l, ← mkLambdaFVars #[x] (← boolOf q)])
+      if let some domain ← enumDomain? ty then
+        return some (← mkAppM ``List.all #[domain, ← mkLambdaFVars #[x] (← boolOf b)])
+      return none
     if let some b := r then return b
   if let .const r _ := p.getAppFn then
     if let some (.recInfo ri) := (← getEnv).find? r then
@@ -199,10 +215,11 @@ where
       return ← withLocalDecl n bi ty fun x => go (body.instantiate1 x) (xs.push x)
     let cs := conjuncts p
     let mentions (e : Expr) := xs.any fun x => e.containsFVar x.fvarId!
-    if xs.size == 1 && cs.size ≥ 1 then
-      if let some l := memOf xs[0]! cs[0]! then
-        if !mentions l then
-          return some (← mkAppM ``List.any #[l, ← mkLambdaFVars xs (← boolOf (mkAnds (cs.extract 1 cs.size)))])
+    if xs.size == 1 then
+      for c in cs, i in [0:cs.size] do
+        if let some l ← memOf xs[0]! c then
+          let rest := (cs.extract 0 i) ++ (cs.extract (i + 1) cs.size)
+          return some (← mkAppM ``List.any #[l, ← mkLambdaFVars xs (← boolOf (mkAnds rest))])
     for c in cs, i in [0:cs.size] do
       let some (_, a, b) := c.eq? | continue
       for (e, built) in [(a, b), (b, a)] do
@@ -232,13 +249,16 @@ where
           boolOf ((mkAnds (extra ++ rest)).replaceFVars from_ to))
     return none
 
-/-- `l` when `h` is `x ∈ l` for a list `l`. -/
-partial def memOf (x h : Expr) : Option Expr :=
+/-- The list `l` for a membership guard `x ∈ l`, provided `l` does not depend on `x`. -/
+partial def memOf (x h : Expr) : MetaM (Option Expr) := do
   let h := h.consumeMData
-  if h.isAppOfArity ``Membership.mem 5 && h.appArg! == x then
-    let l := h.appFn!.appArg!
-    if h.getAppArgs[0]!.isAppOfArity ``List 1 then some l else none
-  else none
+  unless x.isFVar && h.isAppOfArity ``Membership.mem 5 && h.appArg! == x do return none
+  let l := h.appFn!.appArg!
+  if l.containsFVar x.fvarId! then return none
+  unless (← whnfR (← inferType l)).isAppOfArity ``List 1 do return none
+  -- Only the standard membership on lists can be implemented by traversal of the elements.
+  if ← isDefEq h (← mkAppM ``List.Mem #[x, l]) then return some l
+  return none
 
 end
 

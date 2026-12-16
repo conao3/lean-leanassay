@@ -130,6 +130,7 @@ constrain it. A column that kills no broken version also gets a warning when it 
 that another column killed, such as a tautology next to a theorem that kills every version. A
 column that timed out or found no satisfying input on the original, or that held only on versions
 reported as `untested`, `timeout` or `HOLE`, gets no such warning: the other warnings cover it.
+Original columns that time out or generate no inputs warn and cannot be used to declare a hole.
 With the warnings for holes, for columns that aren't executable and for hypotheses that no input
 satisfies, this makes `lake build --wfail` on a file of `#assay` commands a check that the
 theorems about each audited function run, rule out a broken version, each rule one out when the
@@ -138,7 +139,9 @@ others do, and leave no hole among the versions tried.
 Inputs are random, from a fixed seed, so a run always gives the same table. When every binder has
 a type whose constructors have no fields, and the product of their sizes is at most
 `assay.enumLimit`, every input is tried instead. A column whose hypotheses few random inputs satisfy
-gets more inputs, up to `assay.maxSamples`. The `Char` generator mixes ASCII with characters of
+can get more attempts, up to `assay.maxSamples` (never fewer than `assay.samples`). Failed draws
+are counted separately from inputs that did not satisfy the hypotheses; a failed draw advances the
+random stream before the next attempt. The `Char` generator mixes ASCII with characters of
 every UTF-8 and UTF-16 width and the code points at the boundaries between widths.
 
 The generator of a recursive type (a constructor field's type mentions the type, or one declared
@@ -156,9 +159,9 @@ container at the full size at every level and doesn't stop.
 | Option | Default | Meaning |
 |---|---|---|
 | `assay.samples` | 1000 | random inputs per column |
-| `assay.maxSamples` | 30000 | most random inputs for a column with rarely satisfied hypotheses |
+| `assay.maxSamples` | 30000 | ceiling for increasing random attempts when few inputs satisfy the hypotheses |
 | `assay.minSatisfied` | 20 | inputs that must satisfy the hypotheses before a cell counts as `·` |
-| `assay.enumLimit` | 4096 | largest number of inputs tried exhaustively |
+| `assay.enumLimit` | 4096 | largest number of inputs tried exhaustively, also the limit per enum quantifier |
 | `assay.maxSize` | 30 | largest size passed to the generators |
 | `assay.seed` | 0 | seed of the random inputs |
 | `assay.timeout` | 30000 | milliseconds a broken version may spend running the columns |
@@ -168,8 +171,13 @@ container at the full size at every level and doesn't stop.
 
 - Only executable statements. A hypothesis or conclusion runs when it has a `Decidable` instance,
   or when it is built from such parts with `∧`, `∨`, `¬`, `→`, `↔`, `∃ xs, e = c … xs ∧ …` for a
-  constructor `c` (`∃ t, f x = .ok t`), `∃ x, x ∈ l ∧ …` and `∀ x, x ∈ l → …` over a list, a
-  `match` on a value of a non-recursive type, and non-recursive definitions. The data binders need
+  constructor `c` (`∃ t, f x = .ok t`), `∃ x, x ∈ l ∧ …` and `∀ x, x ∈ l → …` over a list that
+  does not depend on `x`, a `match` on a value of a non-recursive type, and non-recursive
+  definitions. The list membership guard in an existential may occur anywhere in its conjunction.
+  Nested `∀` and `∃` over small enum types run by testing each constructor (unless Lean already
+  supplies a `Decidable` instance). This supports statements such as
+  `∃ state : State, step input = state ∧ valid state`, where `State` has only nullary constructors
+  and `valid state` is executable. The data binders need
   plausible's `SampleableExt`. Theorems about real numbers or other noncomputable definitions are
   reported as not executable.
 - A statement over a type runs over `Int`: its binders of type `Type` are set to `Int`, its
@@ -193,7 +201,7 @@ container at the full size at every level and doesn't stop.
 ## Development
 
 ```sh
-nix develop -c make check            # format check, build, tests
+nix develop -c make check            # format check, proof audit, build, tests
 nix develop -c scripts/update-expected.sh  # rewrite the expected output of AssayTest/
 nix build                             # build and test inside the Nix sandbox
 ```

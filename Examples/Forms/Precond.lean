@@ -26,7 +26,19 @@ def maxOf_postcond (xs : List Nat) (result : Nat) (_ : maxOf_precond xs) : Prop 
 
 theorem maxOf_spec_satisfied (xs : List Nat) (h : maxOf_precond xs) :
     maxOf_postcond xs (maxOf xs h) h := by
-  sorry
+  have bound (xs : List Nat) (initial : Nat) :
+      initial ≤ xs.foldl max initial ∧ ∀ x ∈ xs, x ≤ xs.foldl max initial := by
+    induction xs generalizing initial with
+    | nil => simp
+    | cons y ys ih =>
+      simp only [List.foldl_cons, List.mem_cons]
+      obtain ⟨hbase, hrest⟩ := ih (max initial y)
+      refine ⟨Nat.le_trans (Nat.le_max_left ..) hbase, ?_⟩
+      intro x hx
+      rcases hx with rfl | hx
+      · exact Nat.le_trans (Nat.le_max_right ..) hbase
+      · exact hrest x hx
+  exact (bound xs (xs.head h)).2
 
 def lastOf_precond (xs : List Nat) : Prop := xs ≠ []
 

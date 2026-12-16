@@ -230,8 +230,8 @@ def runClause (stmt : Expr) (count deadline : Nat) (onlyAll := false) : CommandE
 satisfy its hypotheses four times over, judging by how many satisfied them on the original functions. -/
 def countFor (samples maxSamples minSatisfied : Nat) (s : Summary) : Nat :=
   let tried := s.held + s.discarded
-  if s.exhaustive || tried == 0 || s.held ≥ 4 * minSatisfied then samples
-  else min maxSamples (4 * minSatisfied * tried / max s.held 1)
+  if s.exhaustive || s.timedOut || s.counterexample.isSome || tried == 0 || s.held ≥ 4 * minSatisfied then samples
+  else max samples (min maxSamples (4 * minSatisfied * (tried + s.generationFailures) / max s.held 1))
 
 /-- Runs every mutant of the functions against the theorems about them (`named`, or else the
 theorems in the functions' modules that mention them) and reports the result. -/
@@ -284,14 +284,21 @@ def assay (fns : Array Name) (named : Option (Array Name)) (ref : Syntax) : Comm
           let satisfied := s.held
           let tried := s.held + s.discarded
           let how := if s.exhaustive then "all" else "random"
-          if s.timedOut then s!"timed out after {tried} inputs, {satisfied} of them satisfying the hypotheses"
-          else if satisfied == 0 then s!"no input satisfies the hypotheses ({tried} {how} inputs)"
-          else s!"{satisfied}/{tried} {how} inputs satisfy the hypotheses"
+          let failures := if s.generationFailures == 0 then ""
+            else s!"; generation failed on {s.generationFailures} attempts"
+          if s.timedOut then s!"timed out after {tried} inputs, {satisfied} of them satisfying the hypotheses{failures}"
+          else if tried == 0 && s.generationFailures > 0 then s!"no inputs generated{failures}"
+          else if satisfied == 0 then s!"no input satisfies the hypotheses ({tried} {how} inputs){failures}"
+          else s!"{satisfied}/{tried} {how} inputs satisfy the hypotheses{failures}"
     lines := lines.push s!"  T{i + 1} {c.label}: {note}"
     match o with
     | .ran s =>
       if s.counterexample.isSome then warnings := warnings.push m!"{c.label} fails on the original functions"
-      else if s.held == 0 && !s.timedOut then warnings := warnings.push m!"{c.label}: no input satisfies the hypotheses; the theorem may be vacuous"
+      else if s.timedOut then
+        warnings := warnings.push m!"{c.label} timed out on the original functions"
+      else if s.held == 0 && s.discarded == 0 && s.generationFailures > 0 then
+        warnings := warnings.push m!"{c.label}: the generators produced no inputs, so the theorem was not tested"
+      else if s.held == 0 then warnings := warnings.push m!"{c.label}: no input satisfies the hypotheses; the theorem may be vacuous"
     | .untestable r => warnings := warnings.push m!"{c.label} is not executable, so no broken version is run against it: {r}"
   let mut results := #[]
   for f in fns do
@@ -346,7 +353,11 @@ def assay (fns : Array Name) (named : Option (Array Name)) (ref : Syntax) : Comm
               if s.timedOut then timedOut := true
               match s.counterexample with
               | some cex => pure (Cell.killed cex)
-              | none => pure (if enoughTested s minSatisfied then Cell.held else Cell.untested)
+              | none =>
+                let complete := match b with
+                  | .ran original => !original.timedOut && original.held + original.discarded > 0
+                  | .untestable _ => false
+                pure (if complete && !s.timedOut && enoughTested s minSatisfied then Cell.held else Cell.untested)
             | .untestable _ => pure Cell.untested
           cells := cells.push cell
         if cells.any (· matches .killed _) then
@@ -376,10 +387,11 @@ def assay (fns : Array Name) (named : Option (Array Name)) (ref : Syntax) : Comm
   let shown := results.filter fun r => r.verdict matches .killed | .hole _ _ | .inconclusive | .timeout
   let width := shown.foldl (fun w r => max w r.mutant.label.length) 6
   lines := lines.push ""
-  let header := pad "mutant" width ++ "  " ++ " ".intercalate ((List.range clauses.size).map fun i => pad s!"T{i + 1}" 3) ++ "  verdict"
+  let colWidth := max 3 (s!"T{clauses.size}").length
+  let header := pad "mutant" width ++ "  " ++ " ".intercalate ((List.range clauses.size).map fun i => pad s!"T{i + 1}" colWidth) ++ "  verdict"
   lines := lines.push header
   for r in shown do
-    let cells := " ".intercalate (r.cells.toList.map fun c => pad c.symbol 3)
+    let cells := " ".intercalate (r.cells.toList.map fun c => pad c.symbol colWidth)
     let v := match r.verdict with
       | .killed => "killed"
       | .hole _ _ => "HOLE"

@@ -2,10 +2,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 lake build Assay Examples
-for f in AssayTest/*.lean; do
+if [ "$#" -eq 0 ]; then set -- AssayTest/*.lean; fi
+for f in "$@"; do
   header=$(sed -n '/^import /p' "$f")
   opts=$(sed -n '/^set_option /p' "$f")
-  cmd=$(grep '^#assay' "$f")
+  cmd=$(grep '^#assay' "$f") || continue
   pre() {
     printf '%s\n\n' "$header"
     if [ -n "$opts" ]; then printf '%s\n' "$opts"; fi
