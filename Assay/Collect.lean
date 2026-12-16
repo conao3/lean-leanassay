@@ -20,15 +20,21 @@ def moduleOf (env : Environment) (n : Name) : Name :=
 def isGenerated (env : Environment) (n : Name) : Bool :=
   n.isInternalDetail || isReservedName env n || isAuxRecursor env n || isNoConfusion env n
 
-/-- The definitions of propositions (`def P : Prop`, `def Q (x : α) : Prop`) in the given modules. -/
+/-- The definitions and proof-only, single-constructor inductives of propositions in the given
+modules. -/
 def propDefsIn (mods : Array Name) : MetaM NameSet := do
   let env ← getEnv
   let mut out : NameSet := {}
   for (n, info) in env.constants.toList do
-    let .defnInfo d := info | continue
     if n.isInternalDetail || !mods.contains (moduleOf env n) then continue
-    if ← forallTelescope d.type fun _ ret => return ret.isProp then
-      out := out.insert n
+    let supported ← match info with
+      | .defnInfo d => pure d.type.getForallBody.isProp
+      | _ =>
+        if (propConstructor? info).isNone then pure false
+        else forallTelescope info.type fun params _ => do
+          let p := mkAppN (mkConst n (info.levelParams.map mkLevelParam)) params
+          return (← propFields? p).isSome
+    if supported then out := out.insert n
   return out
 
 /-- Unfolds the propositions defined in the audited modules that a statement's conclusion is,
@@ -44,9 +50,52 @@ partial def unfoldHead (propDefs : NameSet) (e : Expr) : MetaM Expr :=
     let v := (d.value.instantiateLevelParams d.levelParams us).beta body.getAppArgs
     mkForallFVars xs (← unfoldHead (propDefs.erase c) v)
 
-/-- A theorem's statement with its conclusion unfolded as `unfoldHead` does. -/
+/-- Exposes proof fields in hypotheses and conclusions. Each conclusion field is a conjunct,
+guarded by the earlier fields it uses. A hypothesis is replaced by its fields and its proof can
+then be erased as with other hypotheses. -/
+partial def expandPropStructs (propDefs : NameSet) (e : Expr) : MetaM Expr :=
+  withIncRecDepth do
+    let e := e.consumeMData.headBeta
+    let fields? (p : Expr) :=
+      if p.getAppFn.constName?.any propDefs.contains then propFields? p else pure none
+    if let .forallE n ty body bi := e then
+      if let some ctorTy ← fields? ty then
+        let body := body.instantiate1 (mkApp (mkConst ``Assay.assumed) ty)
+        let expanded ← forallTelescope ctorTy fun fields _ => mkForallFVars fields body
+        return ← expandPropStructs propDefs expanded
+      return ← withLocalDecl n bi ty fun x => do
+        mkForallFVars #[x] (← expandPropStructs propDefs (body.instantiate1 x))
+    if let some (a, b) := e.and? then
+      return mkAnd (← expandPropStructs propDefs a) (← expandPropStructs propDefs b)
+    if let some ctorTy ← fields? e then
+      return ← forallTelescope ctorTy fun fields _ => do
+        let parts ← fields.mapIdxM fun i field => do
+          let stmt ← mkForallFVars (fields.extract 0 i) (← inferType field) (usedOnly := true)
+          expandPropStructs propDefs stmt
+        return mkAnds parts
+    return e
+
+/-- A theorem's statement with proposition definitions unfolded at the head, and the fields of
+proposition structures exposed so that they can be compared against mutants. -/
 def statementOf (propDefs : NameSet) (thm : Name) : MetaM Expr := do
-  unfoldHead propDefs (← getConstInfo thm).type
+  expandPropStructs propDefs (← zetaReduce (← unfoldHead propDefs (← getConstInfo thm).type))
+
+/-- Tests whether a statement mentions an audited function through a proposition definition or
+constructor field. Each constructor is visited once. -/
+def mentionsAudited (propDefs : NameSet) (fns : Array Name) (stmt : Expr) : CoreM Bool := do
+  let env ← getEnv
+  let mut pending := #[stmt]
+  let mut seen : NameSet := {}
+  while !pending.isEmpty do
+    let expanded ← deltaExpand pending.back! propDefs.contains
+    pending := pending.pop
+    for c in expanded.getUsedConstants do
+      if fns.contains c then return true
+      if !propDefs.contains c || seen.contains c then continue
+      seen := seen.insert c
+      let some ctor := (env.find? c).bind propConstructor? | continue
+      pending := pending.push (← getConstInfo ctor).type
+  return false
 
 /-- The theorems in the audited functions' modules whose statement, with the modules' propositions
 unfolded, mentions one of the functions, in the order they were declared. -/
@@ -57,9 +106,8 @@ def theoremsAbout (fns : Array Name) : MetaM (Array Name) := do
   let mut found : Array (Name × Nat) := #[]
   for (n, info) in env.constants.toList do
     let .thmInfo _ := info | continue
-    if isGenerated env n || !mods.contains (moduleOf env n) then continue
-    let expanded ← deltaExpand (← getConstInfo n).type propDefs.contains
-    if !expanded.getUsedConstants.any fns.contains then continue
+    if isGenerated env n || env.isProjectionFn n || !mods.contains (moduleOf env n) then continue
+    if !(← mentionsAudited propDefs fns info.type) then continue
     let line := (← findDeclarationRanges? n).map (·.range.pos.line) |>.getD 0
     found := found.push (n, line)
   return found.qsort (fun a b => a.2 < b.2 || (a.2 == b.2 && a.1.lt b.1)) |>.map (·.1)

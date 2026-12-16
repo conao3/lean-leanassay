@@ -92,6 +92,10 @@ For `#assay f g …`:
    - A hypothesis may be passed to the functions as a precondition (`f xs h` with
      `h : f_precond xs`). A column computes its conclusion only on inputs that satisfy the
      hypotheses, with the proofs replaced by the axiom `Assay.assumed`, which the compiler erases.
+   - A `structure … : Prop` with proof fields is checked field by field, including fields from
+     `extends`. A field that uses an earlier proof is checked only when its prerequisites hold.
+     In the audited modules, structure conclusions get one column per conjunct, and a theorem
+     can be found through a function mentioned in a structure's fields.
 2. It runs every column on the original functions. A column that fails on the original or isn't
    executable gets a warning, and is `?` for every broken version it depends on, so that such a
    version isn't reported as a hole. A column whose hypotheses no input satisfies is reported as
@@ -120,7 +124,9 @@ original. The warning names that theorem and input. A version whose output equal
 every value of its arguments (when they are few enough to try them all), or on every input tried
 that satisfies the hypotheses of the columns, is counted as equivalent and isn't shown. Outputs are
 compared where their type has decidable equality; a version that holds every column while none of
-the outputs in the statements can be compared is reported as `untested`.
+the outputs in the statements can be compared is reported as `untested`. Assay supplies
+low-priority decidable equality for `Except ε α` when both payload types have it. This also
+allows equations with `.ok` and `.error` to run without a user-provided instance.
 
 Each broken version has `assay.timeout` milliseconds to run the columns. A version that isn't
 killed before then is reported as `timeout`.
@@ -173,7 +179,9 @@ container at the full size at every level and doesn't stop.
   or when it is built from such parts with `∧`, `∨`, `¬`, `→`, `↔`, `∃ xs, e = c … xs ∧ …` for a
   constructor `c` (`∃ t, f x = .ok t`), `∃ x, x ∈ l ∧ …` and `∀ x, x ∈ l → …` over a list that
   does not depend on `x`, a `match` on a value of a non-recursive type, and non-recursive
-  definitions. The list membership guard in an existential may occur anywhere in its conjunction.
+  definitions. A non-recursive, index-free proposition with one constructor and only proof fields
+  also runs when those fields do. The list membership guard in an existential may occur anywhere
+  in its conjunction.
   Nested `∀` and `∃` over small enum types run by testing each constructor (unless Lean already
   supplies a `Decidable` instance). This supports statements such as
   `∃ state : State, step input = state ∧ valid state`, where `State` has only nullary constructors

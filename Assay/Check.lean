@@ -154,16 +154,48 @@ def unfoldOnce? (p : Expr) : MetaM (Option Expr) := do
   if (v.find? isRec).isSome then return none
   return some (v.beta p.getAppArgs)
 
+/-- The unique constructor of a non-recursive, index-free proposition. -/
+def propConstructor? (info : ConstantInfo) : Option Name := do
+  let .inductInfo i := info | none
+  let [ctor] := i.ctors | none
+  if i.isRec || i.numIndices != 0 || !i.type.getForallBody.isProp then none else some ctor
+
+/-- The constructor's field binders with the parameters of `p` instantiated, provided every
+field is a proof. -/
+def propFields? (p : Expr) : MetaM (Option Expr) := do
+  let .const n us := p.getAppFn | return none
+  let some info := (← getEnv).find? n | return none
+  let some ctor := propConstructor? info | return none
+  let ci ← getConstInfoCtor ctor
+  let args := p.getAppArgs
+  if args.size != ci.numParams then return none
+  let ty ← instantiateForall (ci.type.instantiateLevelParams ci.levelParams us) args
+  forallTelescope ty fun fields _ => do
+    if ← fields.allM (fun f => do isProp (← inferType f)) then return some ty
+    return none
+
+/-- Replaces the proofs of hypotheses by `Assay.assumed`, which the compiler erases. Code that takes a
+proof argument (a precondition) runs with it, since a check only reaches the conclusion when the
+hypotheses hold. -/
+def eraseProofs (hyps : Array Expr) (e : Expr) : MetaM Expr := do
+  let mut e := e
+  for h in hyps.reverse do
+    if e.containsFVar h.fvarId! then
+      let ty ← inferType h
+      e := e.replaceFVar h (mkApp (mkConst ``Assay.assumed) ty)
+  return e
+
 mutual
 
 /-- A `Bool` that is `true` when `p` holds: `decide p` when `p` has a `Decidable` instance, and
 otherwise computed part by part. `∧`, `∨`, `¬`, `→` and `↔` are computed from their parts,
 `∃ xs, e = c … xs ∧ Q xs` by matching `e` on the constructor `c`, `∃ x, x ∈ l ∧ Q x` with
 `List.any`, `∀ x, x ∈ l → Q x` with `List.all`, a `match` on a value of a non-recursive type
-by matching it, and a non-recursive definition by unfolding it. Quantifiers over small enums run over
+by matching it, a proposition with one constructor and only proof fields by checking its fields in
+order, and a non-recursive definition by unfolding it. Quantifiers over small enums run over
 all constructors.
 The error names a part that is not decidable. -/
-partial def boolOf (p : Expr) : MetaM Expr := do
+partial def boolOf (p : Expr) : MetaM Expr := withIncRecDepth do
   let mut p := (← instantiateMVars p).consumeMData
   while p.isHeadBetaTarget do p := p.headBeta
   if let some b ← observing? (mkDecide p) then return b
@@ -201,6 +233,14 @@ partial def boolOf (p : Expr) : MetaM Expr := do
           && args.size == ri.numParams + 1 + ri.numMinors + 1 then
         let minors := args.extract (ri.numParams + 1) (ri.numParams + 1 + ri.numMinors)
         return ← casesBool args.back! fun i fields => boolOf (minors[i]!.beta fields)
+  if let some ty ← propFields? p then
+    return ← forallTelescope ty fun fields _ => do
+      let mut rest := toExpr true
+      for i in (List.range fields.size).reverse do
+        let field ← eraseProofs (fields.extract 0 i) (← inferType fields[i]!)
+        let holds ← boolOf field
+        rest ← mkAppM ``cond #[holds, rest, toExpr false]
+      return rest
   if let some v ← unfoldOnce? p then return ← boolOf v
   throwError "`{← ppExpr p}` is not decidable"
 
@@ -292,17 +332,6 @@ unsafe def evalSummaryImpl (e : Expr) : MetaM (IO Summary) :=
 /-- Evaluates an expression of type `IO Summary`. -/
 @[implemented_by evalSummaryImpl]
 opaque evalSummary (e : Expr) : MetaM (IO Summary)
-
-/-- Replaces the proofs of hypotheses by `Assay.assumed`, which the compiler erases. Code that takes a
-proof argument (a precondition) runs with it, since a check only reaches the conclusion when the
-hypotheses hold. -/
-def eraseProofs (hyps : Array Expr) (e : Expr) : MetaM Expr := do
-  let mut e := e
-  for h in hyps.reverse do
-    if e.containsFVar h.fvarId! then
-      let ty ← inferType h
-      e := e.replaceFVar h (mkApp (mkConst ``Assay.assumed) ty)
-  return e
 
 /-- A statement over one type: its universe parameters set to 0, its binders of type `Type` set to
 `Int`, and its instance binders given the instances found for `Int`. -/

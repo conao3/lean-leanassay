@@ -14,6 +14,12 @@ open Plausible
 
 namespace Assay
 
+/-- Decidable equality on results, using the equality of the payload in each constructor. -/
+instance (priority := low) exceptDecidableEq [DecidableEq ε] [DecidableEq α] :
+    DecidableEq (Except ε α) := fun x y => by
+  cases x <;> cases y <;>
+    simp only [Except.error.injEq, Except.ok.injEq, reduceCtorEq] <;> infer_instance
+
 /-- Characters of every UTF-8 width and of both UTF-16 widths, with the code points at each boundary
 between widths. -/
 def wideChars : List Char :=
