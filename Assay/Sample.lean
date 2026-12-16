@@ -32,6 +32,41 @@ instance (priority := high) charArbitrary : Arbitrary Char where
     let i ← Gen.choose Nat 0 (wideChars.length - 1) (by decide)
     return wideChars[i.val]!
 
+private def unsignedNat (size : Nat) : Gen Nat := do
+  let half := size / 2
+  let maxValue := size - 1
+  let boundaries := [0, min 1 maxValue, half - 1, half, maxValue - 1, maxValue]
+  let i ← Gen.choose Nat 0 (boundaries.length + 1) (Nat.zero_le _)
+  if let some n := boundaries[i.val]? then return n
+  let sampleSize ← Gen.getSize
+  let hi := if i.val == boundaries.length then maxValue else min sampleSize maxValue
+  return (← Gen.choose Nat 0 hi (Nat.zero_le _)).val
+
+instance (priority := high) uint8Arbitrary : Arbitrary UInt8 where
+  arbitrary := UInt8.ofNat <$> unsignedNat UInt8.size
+
+instance (priority := high) uint16Arbitrary : Arbitrary UInt16 where
+  arbitrary := UInt16.ofNat <$> unsignedNat UInt16.size
+
+instance (priority := high) uint32Arbitrary : Arbitrary UInt32 where
+  arbitrary := UInt32.ofNat <$> unsignedNat UInt32.size
+
+instance (priority := high) uint64Arbitrary : Arbitrary UInt64 where
+  arbitrary := UInt64.ofNat <$> unsignedNat UInt64.size
+
+instance (priority := high) bitVecArbitrary : Arbitrary (BitVec n) where
+  arbitrary := BitVec.ofNat n <$> unsignedNat (2 ^ n)
+
+instance (priority := low) finArbitrary : Arbitrary (Fin n) where
+  arbitrary := match n with
+    | 0 => throw Gen.genericFailure
+    | _ + 1 => Plausible.Fin.Arbitrary.arbitrary
+
+instance (priority := low) finShrinkable : Shrinkable (Fin n) where
+  shrink := match n with
+    | 0 => Fin.elim0
+    | _ + 1 => Plausible.Fin.shrinkable.shrink
+
 /-- How many constructors deep a generator goes on at size 0 before it fails. A constructor whose
 recursive fields are all containers is built with the containers empty, so this bounds only a chain
 through fields such as `Option T`. -/

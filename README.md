@@ -149,6 +149,10 @@ can get more attempts, up to `assay.maxSamples` (never fewer than `assay.samples
 are counted separately from inputs that did not satisfy the hypotheses; a failed draw advances the
 random stream before the next attempt. The `Char` generator mixes ASCII with characters of
 every UTF-8 and UTF-16 width and the code points at the boundaries between widths.
+The `UInt8`, `UInt16`, `UInt32`, `UInt64` and `BitVec n` generators mix size-limited and
+full-width random draws with values just below and at the midpoint and maximum, plus zero
+and one. A binder of type `Fin n` can be sampled when its bound is another input. A draw
+with bound zero fails because the type is empty.
 
 The generator of a recursive type (a constructor field's type mentions the type, or one declared
 with it in a `mutual` block) shrinks the size on the way to every recursive field. A field of the
@@ -167,7 +171,7 @@ container at the full size at every level and doesn't stop.
 | `assay.samples` | 1000 | random inputs per column |
 | `assay.maxSamples` | 30000 | ceiling for increasing random attempts when few inputs satisfy the hypotheses |
 | `assay.minSatisfied` | 20 | inputs that must satisfy the hypotheses before a cell counts as `·` |
-| `assay.enumLimit` | 4096 | largest number of inputs tried exhaustively, also the limit per enum quantifier |
+| `assay.enumLimit` | 4096 | largest number of inputs tried exhaustively, also the limit per enumerated quantifier |
 | `assay.maxSize` | 30 | largest size passed to the generators |
 | `assay.seed` | 0 | seed of the random inputs |
 | `assay.timeout` | 30000 | milliseconds a broken version may spend running the columns |
@@ -177,13 +181,14 @@ container at the full size at every level and doesn't stop.
 
 - Only executable statements. A hypothesis or conclusion runs when it has a `Decidable` instance,
   or when it is built from such parts with `∧`, `∨`, `¬`, `→`, `↔`, `∃ xs, e = c … xs ∧ …` for a
-  constructor `c` (`∃ t, f x = .ok t`), `∃ x, x ∈ l ∧ …` and `∀ x, x ∈ l → …` over a list that
+  constructor `c` (`∃ t, f x = .ok t`), `∀ xs, e = c … xs → …` with the same constructor guard,
+  `∃ x, x ∈ l ∧ …` and `∀ x, x ∈ l → …` over a list that
   does not depend on `x`, a `match` on a value of a non-recursive type, and non-recursive
   definitions. A non-recursive, index-free proposition with one constructor and only proof fields
   also runs when those fields do. The list membership guard in an existential may occur anywhere
   in its conjunction.
-  Nested `∀` and `∃` over small enum types run by testing each constructor (unless Lean already
-  supplies a `Decidable` instance). This supports statements such as
+  Nested `∀` and `∃` over small enum types and `Fin n` with a known bound run by testing
+  each value up to `assay.enumLimit` unless Lean already supplies a `Decidable` instance. This supports statements such as
   `∃ state : State, step input = state ∧ valid state`, where `State` has only nullary constructors
   and `valid state` is executable. The data binders need
   plausible's `SampleableExt`. Theorems about real numbers or other noncomputable definitions are

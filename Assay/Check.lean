@@ -43,7 +43,7 @@ register_option assay.maxSamples : Nat := {
 
 register_option assay.enumLimit : Nat := {
   defValue := 4096
-  descr := "the largest number of inputs tried exhaustively instead of sampled"
+  descr := "the largest exhaustive input space or enumerated quantifier domain"
 }
 
 /-- One conjunct of a theorem's conclusion, with the theorem's binders and hypotheses. -/
@@ -107,8 +107,15 @@ def enumValues? (ty : Expr) : MetaM (Option (Array Expr)) := do
 /-- A finite quantifier's domain, limited by the same option as exhaustive input enumeration. -/
 def enumDomain? (ty : Expr) : MetaM (Option Expr) := do
   if ← isProp ty then return none
+  let limit := assay.enumLimit.get (← getOptions)
+  let domain ← whnfR ty
+  if domain.isAppOfArity ``Fin 1 then
+    let bound := domain.appArg!
+    let some size ← getNatValue? bound | return none
+    if size > limit then return none
+    return some (mkApp (mkConst ``List.finRange) bound)
   let some vals ← enumValues? ty | return none
-  if vals.size > assay.enumLimit.get (← getOptions) then return none
+  if vals.size > limit then return none
   return some (← mkListLit ty vals.toList)
 
 /-- The conjuncts of a proposition. -/
@@ -192,8 +199,9 @@ otherwise computed part by part. `∧`, `∨`, `¬`, `→` and `↔` are compute
 `∃ xs, e = c … xs ∧ Q xs` by matching `e` on the constructor `c`, `∃ x, x ∈ l ∧ Q x` with
 `List.any`, `∀ x, x ∈ l → Q x` with `List.all`, a `match` on a value of a non-recursive type
 by matching it, a proposition with one constructor and only proof fields by checking its fields in
-order, and a non-recursive definition by unfolding it. Quantifiers over small enums run over
-all constructors.
+order, and a non-recursive definition by unfolding it. A universal constructor guard checks for
+the absence of a matching counterexample. Quantifiers over small enums and known `Fin` bounds run
+over all values.
 The error names a part that is not decidable. -/
 partial def boolOf (p : Expr) : MetaM Expr := withIncRecDepth do
   let mut p := (← instantiateMVars p).consumeMData
@@ -223,6 +231,10 @@ partial def boolOf (p : Expr) : MetaM Expr := withIncRecDepth do
             return some (← mkAppM ``List.all #[l, ← mkLambdaFVars #[x] (← boolOf q)])
       if let some domain ← enumDomain? ty then
         return some (← mkAppM ``List.all #[domain, ← mkLambdaFVars #[x] (← boolOf b)])
+      if let some counterexample ← ctorCounterexample b then
+        let pred ← mkLambdaFVars #[x] counterexample
+        if let some found ← existsOf (← mkAppM ``Exists #[pred]) then
+          return some (mkApp (mkConst ``not) found)
       return none
     if let some b := r then return b
   if let .const r _ := p.getAppFn then
@@ -243,6 +255,16 @@ partial def boolOf (p : Expr) : MetaM Expr := withIncRecDepth do
       return rest
   if let some v ← unfoldOnce? p then return ← boolOf v
   throwError "`{← ppExpr p}` is not decidable"
+
+partial def ctorCounterexample (p : Expr) : MetaM (Option Expr) := do
+  let .forallE n ty body bi := p.consumeMData | return none
+  if ← isProp ty then
+    if !body.hasLooseBVars && ty.eq?.isSome then
+      return some (mkAnd ty (mkApp (mkConst ``Not) body))
+    return none
+  withLocalDecl n bi ty fun x => do
+    let some counterexample ← ctorCounterexample (body.instantiate1 x) | return none
+    return some (← mkAppM ``Exists #[← mkLambdaFVars #[x] counterexample])
 
 /-- `∃ xs, e = c … xs ∧ Q xs` or `∃ x, x ∈ l ∧ Q x` as a `Bool`, or `none` for another form. -/
 partial def existsOf (p : Expr) : MetaM (Option Expr) :=
