@@ -1,0 +1,7 @@
+[rules]
+hasSorry = "deny"
+"leankeel.externDecl" = "deny"
+"leankeel.nonStandardAxiom" = "deny"
+
+[axioms]
+allow = ["propext", "Classical.choice", "Quot.sound", "Assay.assumed"]

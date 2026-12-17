@@ -222,10 +222,18 @@ container at the full size at every level and doesn't stop.
 ## Development
 
 ```sh
-nix develop -c make check            # format check, proof audit, build, tests
+nix develop -c make check            # format check, build, proof audit, tests
 nix develop -c scripts/update-expected.sh  # rewrite the expected output of AssayTest/
 nix build                             # build and test inside the Nix sandbox
 ```
+
+`make check` runs Leankeel on the elaborated Lean environment. `Examples/`,
+`Assay.lean`, and every file under `Assay/` except `Assay/Runtime.lean` and
+`Assay/Check.lean` reject `sorry`, custom axioms, dependencies on non-standard
+axioms, unsafe declarations, `@[extern]`, and `@[implemented_by]`.
+`Assay/Runtime.lean` (which declares `Assay.assumed`) and `Assay/Check.lean`
+(which evaluates checks via `unsafe` / `@[implemented_by]`) reject `sorry`,
+`@[extern]`, and axiom dependencies outside `Assay/leankeel.toml`'s allowlist.
 
 `Examples/LspTouchstone/` holds the Lean files of lsp-touchstone at commit
 [`3c19dae`](https://github.com/conao3/rust-lsp-touchstone/tree/3c19daee54f248abfad0f7540e3b65f11602375d/lean/LeanRustGen/Embed/lsp_touchstone),

@@ -14,7 +14,8 @@ format:
 format-check:
 	treefmt --ci
 
-audit:
-	@status=0; grep -nE '(^|[^[:alnum:]_])(sorry|admit)([^[:alnum:]_]|$$)' Assay.lean $$(find Assay Examples AssayTest -name '*.lean') || status=$$?; test "$$status" -eq 1
+audit: build
+	leankeel --output text source check-source --config leankeel.toml --paths Examples Assay.lean $$(find Assay -name '*.lean' ! -name 'Runtime.lean' ! -name 'Check.lean' | sort)
+	leankeel --output text source check-source --config Assay/leankeel.toml --paths Assay/Runtime.lean Assay/Check.lean
 
-check: format-check audit test
+check: format-check build audit test
