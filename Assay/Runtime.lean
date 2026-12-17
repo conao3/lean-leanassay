@@ -89,7 +89,7 @@ def runRandom (gen : Gen (Verdict × Thunk (List String))) (count maxSize seed d
       s := { s with generationFailures := s.generationFailures + 1 }
   return s
 
-/-- Draws one value of a sampleable type. -/
+/-- Draws a value by sampling the proxy of a `SampleableExt` instance and interpreting it. -/
 def sample (α : Type) [SampleableExt α] : Gen α :=
   SampleableExt.interp <$> (Arbitrary.arbitrary : Gen (SampleableExt.proxy α))
 

@@ -8,7 +8,9 @@ Turning a theorem into executable checks.
 A theorem `∀ xs, H₁ → … → Hₘ → C₁ ∧ … ∧ Cₖ` becomes one clause per conjunct `Cᵢ`. A clause is run
 by drawing values for the data binders `xs`, deciding the hypotheses and the conjunct, and counting
 the inputs that satisfied the hypotheses. When every binder has a small finite type, every input is
-tried instead of a random sample.
+tried instead of a random sample. Random sampling prefers a custom or proxy `SampleableExt` over a
+direct `Arbitrary` generator. Plausible's generic containers resolve their element generators by the
+same rules and combine them with the corresponding Plausible generator.
 -/
 
 open Lean Meta Elab Plausible
@@ -370,6 +372,59 @@ where
       if let .some inst ← trySynthInstance d then return ← go (b.instantiate1 inst)
     withLocalDecl n bi d fun x => do mkForallFVars #[x] (← go (b.instantiate1 x))
 
+private def containerInstances : Array (Name × Name × Name) := #[
+  (``List, ``Plausible.List.sampleableExt, ``Plausible.List.Arbitrary),
+  (``Array, ``Plausible.Array.sampleableExt, ``Plausible.Array.Arbitrary),
+  (``Option, ``Plausible.Option.sampleableExt, ``Plausible.Option.Arbitrary),
+  (``Prod, ``Plausible.Prod.sampleableExt, ``Plausible.Prod.Arbitrary),
+  (``Sum, ``Plausible.Sum.SampleableExt, ``Plausible.Sum.Arbitrary),
+  (``Sigma, ``Plausible.instSampleableExtSigma, ``Plausible.Sigma.Arbitrary),
+  (``ULift, ``Plausible.ULift.sampleableExt, ``Plausible.ULift.Arbitrary),
+  (``NoShrink, ``Plausible.NoShrink.sampleableExt, ``Plausible.NoShrink.arbitrary)
+]
+
+private partial def resolveSampler (ty : Expr) : MetaM (Option Expr) := do
+  let sampleable ← trySynthInstance (mkApp (mkConst ``SampleableExt [← getLevel ty, .zero]) ty)
+  if let .some inst := sampleable then
+    let head := inst.getAppFn.constName
+    unless head == ``SampleableExt.selfContained ||
+        containerInstances.any (fun (_, s, _) => s == head) do
+      return some (← mkAppOptM ``Assay.sample #[ty, inst])
+  let arbitrary ← trySynthInstance (← mkAppM ``Arbitrary #[ty])
+  if let .some inst := arbitrary then
+    unless containerInstances.any (fun (_, _, a) => a == inst.getAppFn.constName) do
+      return some (← mkAppOptM ``Arbitrary.arbitrary #[ty, inst])
+  if let some sampler ← structural then return some sampler
+  if let .some inst := sampleable then
+    return some (← mkAppOptM ``Assay.sample #[ty, inst])
+  if let .some inst := arbitrary then
+    return some (← mkAppOptM ``Arbitrary.arbitrary #[ty, inst])
+  return none
+where
+  structural : MetaM (Option Expr) := do
+    let container ← if ty.isAppOfArity ``NoShrink 1 then pure ty else whnfR ty
+    let head := container.getAppFn.constName
+    let some (_, _, arbitrary) := containerInstances.find? (fun (name, _, _) => name == head)
+      | return none
+    let mut types := container.getAppArgs
+    if head == ``Sigma then
+      if types.size != 2 then return none
+      let some body ← withLocalDeclD `_ types[0]! fun x => do
+        let app ← Meta.transform (mkApp types[1]! x) (pre := fun e => return .continue (← whnfR e))
+        if app.containsFVar x.fvarId! then return none
+        return some app
+        | return none
+      types := #[types[0]!, body]
+    -- Supply the element generators explicitly to preserve Plausible's order of random draws.
+    let mut args := types
+    for elem in types do
+      let some gen ← resolveSampler elem | return none
+      args := args.push (← mkAppM ``Arbitrary.mk #[gen])
+    let inst := mkAppN (← mkConstWithFreshMVarLevels arbitrary) args
+    -- The target type fixes the container instance's universes, including ULift's lift level.
+    unless ← isDefEq (← inferType inst) (← mkAppM ``Arbitrary #[ty]) do return none
+    return some (← mkAppOptM ``Arbitrary.arbitrary #[ty, ← instantiateMVars inst])
+
 /-- Builds and runs the check of a closed proposition `∀ xs, H₁ → … → Hₘ → C`, stopping when the
 monotonic clock passes `deadline` (milliseconds). With `onlyAll`, a proposition whose inputs are too
 many to try them all is not run and is untestable. -/
@@ -409,8 +464,9 @@ def runStatement (stmt : Expr) (count deadline : Nat) (onlyAll := false) : MetaM
       let gen ← mkAppOptM ``Pure.pure #[mkConst ``Plausible.Gen [0], none, none, res]
       let mut acc := gen
       for x in binders.reverse do
-        let s ← try mkAppOptM ``Assay.sample #[← inferType x, none]
-          catch _ => throwError "no `SampleableExt` instance for `{← ppExpr (← inferType x)}`"
+        let ty ← inferType x
+        let some s ← resolveSampler ty
+          | throwError "no `Arbitrary` or `SampleableExt` sampler for `{← ppExpr ty}`"
         acc ← mkAppM ``Bind.bind #[s, ← mkLambdaFVars #[x] acc]
       let run := mkApp5 (mkConst ``Assay.runRandom) acc
         (toExpr count) (toExpr (assay.maxSize.get opts)) (toExpr (assay.seed.get opts)) (toExpr deadline)

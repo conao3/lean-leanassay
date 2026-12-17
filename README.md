@@ -76,7 +76,7 @@ Run `#assay` in a file of its own: it derives the instances it needs (`Repr`, `D
 plausible's `Arbitrary` and `Shrinkable`) for the types of the audited package that the statements
 use, and for the types of their fields first, where a deriving handler applies; those instances
 stay in that file. For a recursive type it writes the `Arbitrary` generator itself (see
-[What it checks](#what-it-checks)). An instance you declare before `#assay` is used as it is.
+[What it checks](#what-it-checks)).
 
 ## What it checks
 
@@ -190,9 +190,17 @@ container at the full size at every level and doesn't stop.
   Nested `∀` and `∃` over small enum types and `Fin n` with a known bound run by testing
   each value up to `assay.enumLimit` unless Lean already supplies a `Decidable` instance. This supports statements such as
   `∃ state : State, step input = state ∧ valid state`, where `State` has only nullary constructors
-  and `valid state` is executable. The data binders need
-  plausible's `SampleableExt`. Theorems about real numbers or other noncomputable definitions are
-  reported as not executable.
+  and `valid state` is executable. Theorems about real numbers or other noncomputable definitions
+  are reported as not executable.
+- For random inputs, `#assay` first tries `SampleableExt`. If Lean selects a custom instance or a
+  built-in proxy instance, such as one for a function type, `#assay` uses it. Otherwise it tries
+  a direct `Arbitrary` instance for the binder's type, which can generate values without
+  `Shrinkable` or `Repr`. A custom `Arbitrary (List T)` or other container override takes
+  precedence over Plausible's generic container instances.
+- With generic `List`, `Array`, `Option`, `Prod`, `Sum`, non-dependent `Sigma`, `ULift`, and
+  `NoShrink`, `#assay` resolves each element generator by the same rules, so overrides apply
+  inside nested containers. If it cannot build a sampler this way, it uses a synthesized
+  `SampleableExt` or `Arbitrary` instance, in that order.
 - A statement over a type runs over `Int`: its binders of type `Type` are set to `Int`, its
   universes to 0, and its instance binders to the instances of `Int`.
 - Random inputs only show that no counterexample was found among the inputs tried. "Equivalent"
