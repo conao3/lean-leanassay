@@ -11,6 +11,6 @@
    "inputRev": "v4.35.0",
    "inherited": false,
    "configFile": "lakefile.toml"}],
- "name": "assay",
+ "name": "leanassay",
  "lakeDir": ".lake",
  "fixedToolchain": false}

@@ -35,16 +35,16 @@
         {
           packages.default = pkgs.stdenv.mkDerivation {
             pname = "leanassay";
-            version = "0.3.1";
+            version = "0.4.0";
             src = pkgs.lib.fileset.toSource {
               root = ./.;
               fileset = pkgs.lib.fileset.unions [
                 ./lakefile.toml
                 ./lean-toolchain
-                ./Assay.lean
-                ./Assay
+                ./Leanassay.lean
+                ./Leanassay
                 ./Examples
-                ./AssayTest
+                ./LeanassayTest
               ];
             };
             nativeBuildInputs = [ pkgs.lean4 ];
@@ -53,12 +53,12 @@
               cp -r ${inputs.plausible} $TMPDIR/plausible
               chmod -R u+w $TMPDIR/plausible
               sed -i 's|^git = .*|path = "'$TMPDIR'/plausible"|; /^rev = /d' lakefile.toml
-              lake build Assay Examples
+              lake build Leanassay Examples
               lake test
             '';
             installPhase = ''
               mkdir -p $out
-              cp -r Assay.lean Assay lakefile.toml lean-toolchain $out/
+              cp -r Leanassay.lean Leanassay lakefile.toml lean-toolchain $out/
               cp -r .lake/build $out/build
             '';
           };

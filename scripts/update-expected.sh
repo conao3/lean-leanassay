@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-lake build Assay Examples
-if [ "$#" -eq 0 ]; then set -- AssayTest/*.lean; fi
+lake build Leanassay Examples
+if [ "$#" -eq 0 ]; then set -- LeanassayTest/*.lean; fi
 for f in "$@"; do
   header=$(sed -n '/^import /p' "$f")
   opts=$(sed -n '/^set_option /p' "$f")

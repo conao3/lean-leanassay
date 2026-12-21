@@ -37,7 +37,7 @@ The name pairs `lean` with `assay`, the test of a metal's purity, sharing the sa
 as [rust-lsp-touchstone](https://github.com/conao3/rust-lsp-touchstone).
 
 ```lean
-import Assay
+import Leanassay
 import MyProject.Progress
 
 #assay proved.step
@@ -59,7 +59,7 @@ warning: hole: `step: 19:3: add | .begun, .begin => some .begun` satisfies every
 ```
 
 The full outputs for 3 files of [lsp-touchstone](https://github.com/conao3/rust-lsp-touchstone)
-are the tests in [`AssayTest/`](AssayTest).
+are the tests in [`LeanassayTest/`](LeanassayTest).
 
 ## Install
 
@@ -67,9 +67,9 @@ Lean 4.35.0. Add the package to `lakefile.toml`:
 
 ```toml
 [[require]]
-name = "assay"
+name = "leanassay"
 git = "https://github.com/conao3/lean-leanassay"
-rev = "master"
+rev = "v0.4.0"
 ```
 
 Run `#assay` in a file of its own: it derives the instances it needs (`Repr`, `DecidableEq`,
@@ -91,7 +91,7 @@ For `#assay f g …`:
    and under binders and hypotheses (`H → A ∧ B` gives `H → A` and `H → B`).
    - A hypothesis may be passed to the functions as a precondition (`f xs h` with
      `h : f_precond xs`). A column computes its conclusion only on inputs that satisfy the
-     hypotheses, with the proofs replaced by the axiom `Assay.assumed`, which the compiler erases.
+     hypotheses, with the proofs replaced by the axiom `Leanassay.assumed`, which the compiler erases.
    - A `structure … : Prop` with proof fields is checked field by field, including fields from
      `extends`. A field that uses an earlier proof is checked only when its prerequisites hold.
      In the audited modules, structure conclusions get one column per conjunct, and a theorem
@@ -124,7 +124,7 @@ original. The warning names that theorem and input. A version whose output equal
 every value of its arguments (when they are few enough to try them all), or on every input tried
 that satisfies the hypotheses of the columns, is counted as equivalent and isn't shown. Outputs are
 compared where their type has decidable equality; a version that holds every column while none of
-the outputs in the statements can be compared is reported as `untested`. Assay supplies
+the outputs in the statements can be compared is reported as `untested`. Leanassay supplies
 low-priority decidable equality for `Except ε α` when both payload types have it. This also
 allows equations with `.ok` and `.error` to run without a user-provided instance.
 
@@ -223,17 +223,17 @@ container at the full size at every level and doesn't stop.
 
 ```sh
 nix develop -c make check            # format check, build, proof audit, tests
-nix develop -c scripts/update-expected.sh  # rewrite the expected output of AssayTest/
+nix develop -c scripts/update-expected.sh  # rewrite the expected output of LeanassayTest/
 nix build                             # build and test inside the Nix sandbox
 ```
 
 `make check` runs Leankeel on the elaborated Lean environment. `Examples/`,
-`Assay.lean`, and every file under `Assay/` except `Assay/Runtime.lean` and
-`Assay/Check.lean` reject `sorry`, custom axioms, dependencies on non-standard
+`Leanassay.lean`, and every file under `Leanassay/` except `Leanassay/Runtime.lean` and
+`Leanassay/Check.lean` reject `sorry`, custom axioms, dependencies on non-standard
 axioms, unsafe declarations, `@[extern]`, and `@[implemented_by]`.
-`Assay/Runtime.lean` (which declares `Assay.assumed`) and `Assay/Check.lean`
+`Leanassay/Runtime.lean` (which declares `Leanassay.assumed`) and `Leanassay/Check.lean`
 (which evaluates checks via `unsafe` / `@[implemented_by]`) reject `sorry`,
-`@[extern]`, and axiom dependencies outside `Assay/leankeel.toml`'s allowlist.
+`@[extern]`, and axiom dependencies outside `Leanassay/leankeel.toml`'s allowlist.
 
 `Examples/LspTouchstone/` holds the Lean files of lsp-touchstone at commit
 [`3c19dae`](https://github.com/conao3/rust-lsp-touchstone/tree/3c19daee54f248abfad0f7540e3b65f11602375d/lean/LeanRustGen/Embed/lsp_touchstone),

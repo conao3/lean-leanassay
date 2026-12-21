@@ -1,6 +1,6 @@
-name = "assay"
-defaultTargets = ["Assay"]
-testDriver = "AssayTest"
+name = "leanassay"
+defaultTargets = ["Leanassay"]
+testDriver = "LeanassayTest"
 
 [[require]]
 name = "plausible"
@@ -8,12 +8,12 @@ git = "https://github.com/leanprover-community/plausible"
 rev = "v4.35.0"
 
 [[lean_lib]]
-name = "Assay"
+name = "Leanassay"
 
 [[lean_lib]]
 name = "Examples"
 globs = ["Examples.+"]
 
 [[lean_lib]]
-name = "AssayTest"
-globs = ["AssayTest.+"]
+name = "LeanassayTest"
+globs = ["LeanassayTest.+"]
