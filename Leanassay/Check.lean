@@ -106,7 +106,9 @@ def enumValues? (ty : Expr) : MetaM (Option (Array Expr)) := do
     vals := vals.push (mkConst c us)
   return some vals
 
-/-- A finite quantifier's domain, limited by the same option as exhaustive input enumeration. -/
+/-- A finite quantifier's domain, limited by the same option as exhaustive input enumeration.
+Returns `none` rather than truncating when the domain exceeds `assay.enumLimit`, preserving the
+soundness of `boolOf` and `Leanassay.assumed`. -/
 def enumDomain? (ty : Expr) : MetaM (Option Expr) := do
   if ← isProp ty then return none
   let limit := assay.enumLimit.get (← getOptions)
@@ -152,13 +154,25 @@ def ctorCase (e : Expr) (c : Name) (k : Array Expr → MetaM Expr) : MetaM Expr 
   casesBool e fun i fields => if i == ci.cidx then k fields else pure (toExpr false)
 
 /-- The body of the definition at the head of `p` applied to its arguments, when that definition
-is not recursive. -/
-def unfoldOnce? (p : Expr) : MetaM (Option Expr) := do
+is not recursive and has not already been unfolded on the current `boolOf` branch. -/
+def unfoldOnce? (p : Expr) (unfolded : NameSet := {}) : MetaM (Option Expr) := do
   let .const c us := p.getAppFn | return none
-  let some (.defnInfo d) := (← getEnv).find? c | return none
+  if unfolded.contains c then return none
+  let env ← getEnv
+  let some (.defnInfo d) := env.find? c | return none
   let v := d.value.instantiateLevelParams d.levelParams us
+  let isRecInduct (ind : Name) : Bool :=
+    match env.find? ind with
+    | some (.inductInfo ii) => ii.isRec
+    | _ => false
   let isRec (e : Expr) : Bool := match e with
-    | .const n _ => n == ``WellFounded.fix || n.componentsRev.head? == some (.str .anonymous "brecOn")
+    | .const n _ =>
+      n == c || n == ``WellFounded.fix || n == ``WellFounded.fixF ||
+        n.componentsRev.head? == some (.str .anonymous "brecOn") ||
+        (isAuxRecursor env n && !isCasesOnRecursor env n && isRecInduct n.getPrefix) ||
+        (match env.find? n with
+         | some (.recInfo ri) => isRecInduct ri.getMajorInduct
+         | _ => false)
     | _ => false
   if (v.find? isRec).isSome then return none
   return some (v.beta p.getAppArgs)
@@ -183,9 +197,11 @@ def propFields? (p : Expr) : MetaM (Option Expr) := do
     if ← fields.allM (fun f => do isProp (← inferType f)) then return some ty
     return none
 
-/-- Replaces the proofs of hypotheses by `Leanassay.assumed`, which the compiler erases. Code that takes a
-proof argument (a precondition) runs with it, since a check only reaches the conclusion when the
-hypotheses hold. -/
+/-- Replaces the proofs of hypotheses by `Leanassay.assumed`, which the compiler erases. Together
+with `expandPropStructs` in `Leanassay/Collect.lean`, this is the only constructor of
+`Leanassay.assumed` terms (tracked by `Leanassay/leankeel.toml`); code that takes a proof argument
+(a precondition) runs safely because `boolOf` guarantees soundness and `verdict` evaluates the
+conclusion only when every hypothesis evaluates to `true`. -/
 def eraseProofs (hyps : Array Expr) (e : Expr) : MetaM Expr := do
   let mut e := e
   for h in hyps.reverse do
@@ -201,41 +217,47 @@ otherwise computed part by part. `∧`, `∨`, `¬`, `→` and `↔` are compute
 `∃ xs, e = c … xs ∧ Q xs` by matching `e` on the constructor `c`, `∃ x, x ∈ l ∧ Q x` with
 `List.any`, `∀ x, x ∈ l → Q x` with `List.all`, a `match` on a value of a non-recursive type
 by matching it, a proposition with one constructor and only proof fields by checking its fields in
-order, and a non-recursive definition by unfolding it. A universal constructor guard checks for
-the absence of a matching counterexample. Quantifiers over small enums and known `Fin` bounds run
-over all values.
+order, and a non-recursive definition by unfolding it (tracking `unfolded` per branch to prevent
+cycles). A universal constructor guard checks for the absence of a matching counterexample.
+Quantifiers over small enums and known `Fin` bounds run over all values.
+Soundness invariant: every branch returns `true` only when `p` actually holds; when a quantifier
+domain exceeds `assay.enumLimit` or a subformula is not decidable, `boolOf` throws an error so the
+clause becomes `untestable` rather than approximating `p`, keeping `Leanassay.assumed` sound.
 The error names a part that is not decidable. -/
-partial def boolOf (p : Expr) : MetaM Expr := withIncRecDepth do
+partial def boolOf (p : Expr) (unfolded : NameSet := {}) : MetaM Expr := withIncRecDepth do
   let mut p := (← instantiateMVars p).consumeMData
   while p.isHeadBetaTarget do p := p.headBeta
   if let some b ← observing? (mkDecide p) then return b
-  if let some (a, b) := p.and? then return mkApp2 (mkConst ``and) (← boolOf a) (← boolOf b)
+  if let some (a, b) := p.and? then
+    return mkApp2 (mkConst ``and) (← boolOf a unfolded) (← boolOf b unfolded)
   if p.isAppOfArity ``Or 2 then
-    return mkApp2 (mkConst ``or) (← boolOf p.appFn!.appArg!) (← boolOf p.appArg!)
-  if p.isAppOfArity ``Not 1 then return mkApp (mkConst ``not) (← boolOf p.appArg!)
+    return mkApp2 (mkConst ``or) (← boolOf p.appFn!.appArg! unfolded) (← boolOf p.appArg! unfolded)
+  if p.isAppOfArity ``Not 1 then return mkApp (mkConst ``not) (← boolOf p.appArg! unfolded)
   if p.isAppOfArity ``Iff 2 then
-    return mkApp (mkConst ``not) (mkApp2 (mkConst ``xor) (← boolOf p.appFn!.appArg!) (← boolOf p.appArg!))
+    return mkApp (mkConst ``not)
+      (mkApp2 (mkConst ``xor) (← boolOf p.appFn!.appArg! unfolded) (← boolOf p.appArg! unfolded))
   if p.isAppOfArity ``Exists 2 then
-    if let some b ← existsOf p then return b
+    if let some b ← existsOf p unfolded then return b
     let pred := p.appArg!
     let ty := p.appFn!.appArg!
     if let some domain ← enumDomain? ty then
       return ← withLocalDeclD `x ty fun x => do
-        mkAppM ``List.any #[domain, ← mkLambdaFVars #[x] (← boolOf (mkApp pred x))]
+        mkAppM ``List.any #[domain, ← mkLambdaFVars #[x] (← boolOf (mkApp pred x) unfolded)]
   if let .forallE n ty body bi := p then
     if !body.hasLooseBVars && (← isProp ty) then
-      return mkApp2 (mkConst ``or) (mkApp (mkConst ``not) (← boolOf ty)) (← boolOf body)
+      return mkApp2 (mkConst ``or)
+        (mkApp (mkConst ``not) (← boolOf ty unfolded)) (← boolOf body unfolded)
     let r ← withLocalDecl n bi ty fun x => do
       let b := body.instantiate1 x
       if let .forallE _ h q _ := b then
         if !q.hasLooseBVars then
           if let some l ← memOf x h then
-            return some (← mkAppM ``List.all #[l, ← mkLambdaFVars #[x] (← boolOf q)])
+            return some (← mkAppM ``List.all #[l, ← mkLambdaFVars #[x] (← boolOf q unfolded)])
       if let some domain ← enumDomain? ty then
-        return some (← mkAppM ``List.all #[domain, ← mkLambdaFVars #[x] (← boolOf b)])
+        return some (← mkAppM ``List.all #[domain, ← mkLambdaFVars #[x] (← boolOf b unfolded)])
       if let some counterexample ← ctorCounterexample b then
         let pred ← mkLambdaFVars #[x] counterexample
-        if let some found ← existsOf (← mkAppM ``Exists #[pred]) then
+        if let some found ← existsOf (← mkAppM ``Exists #[pred]) unfolded then
           return some (mkApp (mkConst ``not) found)
       return none
     if let some b := r then return b
@@ -246,16 +268,20 @@ partial def boolOf (p : Expr) : MetaM Expr := withIncRecDepth do
       if ri.numMotives == 1 && ri.numIndices == 0 && !ii.isRec
           && args.size == ri.numParams + 1 + ri.numMinors + 1 then
         let minors := args.extract (ri.numParams + 1) (ri.numParams + 1 + ri.numMinors)
-        return ← casesBool args.back! fun i fields => boolOf (minors[i]!.beta fields)
+        return ← casesBool args.back! fun i fields => boolOf (minors[i]!.beta fields) unfolded
   if let some ty ← propFields? p then
     return ← forallTelescope ty fun fields _ => do
       let mut rest := toExpr true
       for i in (List.range fields.size).reverse do
         let field ← eraseProofs (fields.extract 0 i) (← inferType fields[i]!)
-        let holds ← boolOf field
+        let holds ← boolOf field unfolded
         rest ← mkAppM ``cond #[holds, rest, toExpr false]
       return rest
-  if let some v ← unfoldOnce? p then return ← boolOf v
+  if let some v ← unfoldOnce? p unfolded then
+    let unfolded := match p.getAppFn.constName? with
+      | some c => unfolded.insert c
+      | none => unfolded
+    return ← boolOf v unfolded
   throwError "`{← ppExpr p}` is not decidable"
 
 partial def ctorCounterexample (p : Expr) : MetaM (Option Expr) := do
@@ -269,7 +295,7 @@ partial def ctorCounterexample (p : Expr) : MetaM (Option Expr) := do
     return some (← mkAppM ``Exists #[← mkLambdaFVars #[x] counterexample])
 
 /-- `∃ xs, e = c … xs ∧ Q xs` or `∃ x, x ∈ l ∧ Q x` as a `Bool`, or `none` for another form. -/
-partial def existsOf (p : Expr) : MetaM (Option Expr) :=
+partial def existsOf (p : Expr) (unfolded : NameSet := {}) : MetaM (Option Expr) :=
   go p #[]
 where
   go (p : Expr) (xs : Array Expr) : MetaM (Option Expr) := do
@@ -283,7 +309,7 @@ where
       for c in cs, i in [0:cs.size] do
         if let some l ← memOf xs[0]! c then
           let rest := (cs.extract 0 i) ++ (cs.extract (i + 1) cs.size)
-          return some (← mkAppM ``List.any #[l, ← mkLambdaFVars xs (← boolOf (mkAnds rest))])
+          return some (← mkAppM ``List.any #[l, ← mkLambdaFVars xs (← boolOf (mkAnds rest) unfolded)])
     for c in cs, i in [0:cs.size] do
       let some (_, a, b) := c.eq? | continue
       for (e, built) in [(a, b), (b, a)] do
@@ -310,7 +336,7 @@ where
             match bnd with
             | some x => from_ := from_.push x; to := to.push f
             | none => extra := extra.push (← mkEq f arg)
-          boolOf ((mkAnds (extra ++ rest)).replaceFVars from_ to))
+          boolOf ((mkAnds (extra ++ rest)).replaceFVars from_ to) unfolded)
     return none
 
 /-- The list `l` for a membership guard `x ∈ l`, provided `l` does not depend on `x`. -/
@@ -366,10 +392,13 @@ where
   go (e : Expr) : MetaM Expr := do
     let .forallE n d b bi := e | return e
     let d ← instantiateMVars d
-    if (← whnfR d).isType && (← whnfR d) == mkSort Level.one then
+    let d' ← whnfR d
+    if d' == mkSort Level.one then
       return ← go (b.instantiate1 (mkConst ``Int))
     if bi.isInstImplicit then
-      if let .some inst ← trySynthInstance d then return ← go (b.instantiate1 inst)
+      match ← trySynthInstance d with
+      | .some inst => return ← go (b.instantiate1 inst)
+      | _ => throwError "cannot synthesize `{← ppExpr d}` after specializing type variables to `Int`"
     withLocalDecl n bi d fun x => do mkForallFVars #[x] (← go (b.instantiate1 x))
 
 private def containerInstances : Array (Name × Name × Name) := #[
@@ -472,6 +501,7 @@ def runStatement (stmt : Expr) (count deadline : Nat) (onlyAll := false) : MetaM
         (toExpr count) (toExpr (assay.maxSize.get opts)) (toExpr (assay.seed.get opts)) (toExpr deadline)
       return .ran (← (← evalSummary (← instantiateMVars run)))
   catch e =>
+    if e.isInterrupt then throw e
     return .untestable (← e.toMessageData.toString)
 
 end Leanassay

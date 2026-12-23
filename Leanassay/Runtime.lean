@@ -21,9 +21,14 @@ conclusion is computed only when the hypotheses hold. -/
 def verdict (hyps : Bool) (concl : Unit → Bool) : Verdict :=
   if !hyps then .discarded else if concl () then .held else .broke
 
-/-- Stands for the proof of a hypothesis in a check. A check computes its conclusion only when the
-hypotheses hold, and the compiler erases proofs, so code that takes a precondition runs on inputs
-that satisfy it. -/
+/-- Stands for the proof of a hypothesis in a generated check (`Leanassay/leankeel.toml` restricts
+this axiom to `Leanassay/Runtime.lean`, `Leanassay/Check.lean`, and non-`#assay` runtime tests, and
+only `eraseProofs` and `expandPropStructs` synthesize references to it).
+Soundness invariant: every check built by `boolOf` evaluates to `true` only when the proposition
+actually holds (never approximating truncated quantifier domains when `assay.enumLimit` is
+exceeded), and `verdict` evaluates the conclusion thunk only after every hypothesis evaluates to
+`true`. Because the compiler erases proof arguments, code under test that takes a precondition proof
+runs only on inputs for which a valid proof exists. -/
 axiom assumed (p : Prop) : p
 
 /-- What running a clause over many inputs found. -/
