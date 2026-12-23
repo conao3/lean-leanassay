@@ -224,13 +224,11 @@ def update_file(path: str) -> bool:
 
     stripped_parts: list[str] = []
     guard_lines: list[int] = []
-    built_len = 0
     built_newlines = 0
     cursor = 0
     for blk in blocks:
         chunk = orig[cursor : blk.replace_start]
         stripped_parts.append(chunk)
-        built_len += len(chunk)
         built_newlines += chunk.count("\n")
         guard_lines.append(built_newlines + 1)
         cursor = blk.guard_start

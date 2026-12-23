@@ -53,7 +53,8 @@ def applyNamed (adjust : Nat := 0) : Nat := adjust
 
 def adjust (n : Nat) : Nat :=
   let cfg : AdjustCfg := { adjust := applyNamed (adjust := proved.otherMod.adjust n) }
-  cfg.adjust + 1
+  match cfg with
+  | ⟨v⟩ => v + 1
 
 theorem adjust_eq (n : Nat) : adjust n = n + 1 := rfl
 
@@ -93,10 +94,13 @@ end Forms.MutantSyntax
 
 namespace Forms.AssumedBoundary
 
-def edgeSum (xs : Array Nat) (h : ∀ i : Fin 4, i.val < xs.size) : Nat :=
+def inBounds (xs : Array Nat) (n : Nat) : Prop :=
+  n < xs.size
+
+def edgeSum (xs : Array Nat) (h : ∀ i : Fin 4, inBounds xs i.val) : Nat :=
   xs[0]'(h ⟨0, by decide⟩) + xs[3]'(h ⟨3, by decide⟩)
 
-theorem edgeSum_eq (xs : Array Nat) (h : ∀ i : Fin 4, i.val < xs.size) :
+theorem edgeSum_eq (xs : Array Nat) (h : ∀ i : Fin 4, inBounds xs i.val) :
     edgeSum xs h = xs[0]'(h ⟨0, by decide⟩) + xs[3]'(h ⟨3, by decide⟩) := rfl
 
 end Forms.AssumedBoundary
@@ -130,8 +134,8 @@ def evenByRec (n : Nat) : Prop :=
 def alwaysTwo (b : Bool) : Nat :=
   if b then 2 else 2
 
-theorem alwaysTwo_even (b : Bool) : evenByRec (alwaysTwo b) := by
-  cases b <;> exact fun h => h trivial
+theorem alwaysTwo_even (b : Bool) : alwaysTwo b = 2 ∧ evenByRec (alwaysTwo b) := by
+  cases b <;> exact ⟨rfl, fun h => h trivial⟩
 
 end Forms.CheckBounds
 

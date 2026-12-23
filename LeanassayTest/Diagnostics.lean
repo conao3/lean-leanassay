@@ -177,8 +177,11 @@ mutant                      T1   verdict
 adjust := fun _ => default  ✗    killed
 adjust := fun _ => zero     ✗    killed
 adjust := fun x => x        ✗    killed
+adjust: 57:14: + ↦ -        ✗    killed
+adjust: 57:16: 1 ↦ 2        ✗    killed
+adjust: 57:16: 1 ↦ 0        ✗    killed
 
-6 mutants: 3 killed, 0 holes, 0 untested, 0 equivalent, 0 timed out, 3 stillborn
+6 mutants: 6 killed, 0 holes, 0 untested, 0 equivalent, 0 timed out, 0 stillborn
 -/
 #guard_msgs in
 #assay proved.auditMod.adjust
@@ -209,25 +212,45 @@ info: theorems, run on the original functions:
 
 mutant                                                                     T1  T2  T3   verdict
 signedCode := fun _ => default                                             ✗   ✗   ✗    killed
-signedCode: 82:18: | some true => 1 ↦ -1                                   ✗   ·   ·    killed
-signedCode: 83:19: | some false => -1 ↦ 1                                  ·   ✗   ·    killed
-signedCode: 84:26: | (x : Option Bool) => if x.isSome then 0 else -2 ↦ 1   ·   ·   ✗    killed
-signedCode: 84:26: | (x : Option Bool) => if x.isSome then 0 else -2 ↦ -1  ·   ·   ✗    killed
-signedCode: 82:18: 1 ↦ 2                                                   ✗   ·   ·    killed
-signedCode: 82:18: 1 ↦ 0                                                   ✗   ·   ·    killed
-signedCode: 83:20: 1 ↦ 2                                                   ·   ✗   ·    killed
-signedCode: 83:20: 1 ↦ 0                                                   ·   ✗   ·    killed
-signedCode: 84:43: swap the branches of if                                 ·   ·   ✗    killed
-signedCode: 84:51: 2 ↦ 3                                                   ·   ·   ✗    killed
-signedCode: 84:51: 2 ↦ 1                                                   ·   ·   ✗    killed
+signedCode: 83:18: | some true => 1 ↦ -1                                   ✗   ·   ·    killed
+signedCode: 84:19: | some false => -1 ↦ 1                                  ·   ✗   ·    killed
+signedCode: 85:26: | (x : Option Bool) => if x.isSome then 0 else -2 ↦ 1   ·   ·   ✗    killed
+signedCode: 85:26: | (x : Option Bool) => if x.isSome then 0 else -2 ↦ -1  ·   ·   ✗    killed
+signedCode: 83:18: 1 ↦ 2                                                   ✗   ·   ·    killed
+signedCode: 83:18: 1 ↦ 0                                                   ✗   ·   ·    killed
+signedCode: 84:20: 1 ↦ 2                                                   ·   ✗   ·    killed
+signedCode: 84:20: 1 ↦ 0                                                   ·   ✗   ·    killed
+signedCode: 85:43: swap the branches of if                                 ·   ·   ✗    killed
+signedCode: 85:51: 2 ↦ 3                                                   ·   ·   ✗    killed
+signedCode: 85:51: 2 ↦ 1                                                   ·   ·   ✗    killed
 
 15 mutants: 12 killed, 0 holes, 0 untested, 1 equivalent, 0 timed out, 2 stillborn
 -/
 #guard_msgs in
 #assay Forms.MutantSyntax.signedCode
 
--- `Leanassay.assumed` soundness boundary when a `Fin` quantifier exceeds `assay.enumLimit`.
+-- `Leanassay.assumed` soundness boundary when a `Fin` quantifier exceeds `assay.enumLimit`
+-- (`enumLimit 2` refuses to approximate the quantifier; `enumLimit 4` enumerates all 4 indices).
 set_option assay.enumLimit 2 in
+/--
+info: theorems, run on the original functions:
+  T1 edgeSum_eq: not executable: `∀ (i : Fin 4), Forms.AssumedBoundary.inBounds xs ↑i` is not decidable
+
+mutant                         T1   verdict
+edgeSum := fun _ _ => default  ?    untested
+edgeSum := fun _ _ => zero     ?    untested
+edgeSum: 101:28: + ↦ -         ?    untested
+
+9 mutants: 0 killed, 0 holes, 3 untested, 0 equivalent, 0 timed out, 6 stillborn
+---
+warning: edgeSum_eq is not executable, so no broken version is run against it: `∀ (i : Fin 4), Forms.AssumedBoundary.inBounds xs ↑i` is not decidable
+---
+warning: no broken version of `Forms.AssumedBoundary.edgeSum` was killed; the theorems are not shown to constrain it
+-/
+#guard_msgs in
+#assay Forms.AssumedBoundary.edgeSum
+
+set_option assay.enumLimit 4 in
 /--
 info: theorems, run on the original functions:
   T1 edgeSum_eq: 616/1000 random inputs satisfy the hypotheses
@@ -235,7 +258,7 @@ info: theorems, run on the original functions:
 mutant                         T1   verdict
 edgeSum := fun _ _ => default  ✗    killed
 edgeSum := fun _ _ => zero     ✗    killed
-edgeSum: 97:28: + ↦ -          ✗    killed
+edgeSum: 101:28: + ↦ -         ✗    killed
 
 9 mutants: 3 killed, 0 holes, 0 untested, 0 equivalent, 0 timed out, 6 stillborn
 -/
@@ -298,21 +321,20 @@ warning: no broken version of `Forms.CheckBounds.keepTagged` was killed; the the
 
 /--
 info: theorems, run on the original functions:
-  T1 alwaysTwo_even: not executable: `Nat.rec True (fun x prev => ¬prev) (Forms.CheckBounds.alwaysTwo b)` is not decidable
+  T1 alwaysTwo_even.1: 2/2 all inputs satisfy the hypotheses
+  T2 alwaysTwo_even.2: not executable: `Forms.CheckBounds.evenByRec (Forms.CheckBounds.alwaysTwo b)` is not decidable
 
-mutant                         T1   verdict
-alwaysTwo := fun _ => default  ?    untested
-alwaysTwo := fun _ => zero     ?    untested
-alwaysTwo: 131:13: 2 ↦ 3       ?    untested
-alwaysTwo: 131:13: 2 ↦ 1       ?    untested
-alwaysTwo: 131:20: 2 ↦ 3       ?    untested
-alwaysTwo: 131:20: 2 ↦ 1       ?    untested
+mutant                         T1  T2   verdict
+alwaysTwo := fun _ => default  ✗   ?    killed
+alwaysTwo := fun _ => zero     ✗   ?    killed
+alwaysTwo: 135:13: 2 ↦ 3       ✗   ?    killed
+alwaysTwo: 135:13: 2 ↦ 1       ✗   ?    killed
+alwaysTwo: 135:20: 2 ↦ 3       ✗   ?    killed
+alwaysTwo: 135:20: 2 ↦ 1       ✗   ?    killed
 
-7 mutants: 0 killed, 0 holes, 6 untested, 1 equivalent, 0 timed out, 0 stillborn
+7 mutants: 6 killed, 0 holes, 0 untested, 1 equivalent, 0 timed out, 0 stillborn
 ---
-warning: alwaysTwo_even is not executable, so no broken version is run against it: `Nat.rec True (fun x prev => ¬prev) (Forms.CheckBounds.alwaysTwo b)` is not decidable
----
-warning: no broken version of `Forms.CheckBounds.alwaysTwo` was killed; the theorems are not shown to constrain it
+warning: alwaysTwo_even.2 is not executable, so no broken version is run against it: `Forms.CheckBounds.evenByRec (Forms.CheckBounds.alwaysTwo b)` is not decidable
 -/
 #guard_msgs in
 #assay Forms.CheckBounds.alwaysTwo
