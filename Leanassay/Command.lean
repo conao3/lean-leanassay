@@ -551,7 +551,7 @@ other modules. -/
 syntax (name := assayCmd) "#assay " ident+ (" using " ident+)? : command
 
 @[command_elab assayCmd]
-def elabLeanassay : CommandElab := fun stx => do
+def elabLeanassay : CommandElab := fun stx => withLogging do
   let resolveFn (idStx : Syntax) : CommandElabM Name := do
     let fn ← liftCoreM <| realizeGlobalConstNoOverloadWithInfo idStx
     let info ← getConstInfo fn
@@ -568,7 +568,8 @@ def elabLeanassay : CommandElab := fun stx => do
       | .thmInfo _ => pure true
       | _ => liftTermElabM <| isProp info.type
     unless ok do
-      throwErrorAt idStx "`{thm}` after `using` is not a theorem (`{info.type}` is not a proposition); pass theorem names after `using`"
+      let tyStr := oneLine (toString (← liftTermElabM <| ppExpr info.type))
+      throwErrorAt idStx "`{thm}` after `using` is not a theorem (`{tyStr}` is not a proposition); pass theorem names after `using`"
     return thm
   let fns ← stx[1].getArgs.mapM resolveFn
   let named ← if stx[2].isNone then pure none else some <$> stx[2][1].getArgs.mapM resolveThm

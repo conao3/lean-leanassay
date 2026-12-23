@@ -260,14 +260,9 @@ def update_file(path: str) -> bool:
         else:
             unexpected_errors.append(f"{path}:{line_no}:{col_no}: error: {data}")
 
-    if unexpected_errors:
+    if len(captured) != len(guard_lines):
         for msg in unexpected_errors:
             print(msg, file=sys.stderr)
-        if extra:
-            print(extra, file=sys.stderr)
-        return False
-
-    if len(captured) != len(guard_lines):
         missing = [ln for ln in guard_lines if ln not in captured]
         print(
             f"error: {path}: missing generated `#guard_msgs` output at stripped line(s) {missing}",
@@ -295,6 +290,26 @@ def update_file(path: str) -> bool:
         cursor = blk.guard_start
     rebuilt.append(orig[cursor:])
     updated = "".join(rebuilt)
+
+    # Lean 4's `#guard_msgs` re-emits guarded `error:` diagnostics alongside its diff diagnostic
+    # when a docstring mismatches (e.g. `FailOnHole.lean`, `Errors.lean`). Whenever extra errors
+    # appeared during capture, verify the rebuilt file cleanly passes Lean with zero errors.
+    if unexpected_errors:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_verify = os.path.join(tmpdir, os.path.basename(path))
+            with open(tmp_verify, "w", encoding="utf-8") as fh:
+                fh.write(updated)
+            v_rc, v_diags, v_extra = run_lean_json(tmp_verify)
+        v_errors = [d for d in v_diags if d.get("severity") == "error"]
+        if v_rc != 0 or v_errors:
+            for err in v_errors:
+                pos = err.get("pos") or {}
+                line = pos.get("line", "?")
+                col = pos.get("column", "?")
+                print(f"{path}:{line}:{col}: error: {err.get('data', '')}", file=sys.stderr)
+            if v_extra:
+                print(v_extra, file=sys.stderr)
+            return False
 
     if updated != orig:
         mode = stat.S_IMODE(os.stat(path).st_mode)

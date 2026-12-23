@@ -29,7 +29,7 @@ lint:
 .PHONY: audit
 audit: build
 	leankeel --output text source check-source --config leankeel.toml --paths Examples Leanassay.lean $$(find Leanassay -name '*.lean' ! -name 'Runtime.lean' ! -name 'Check.lean' | sort)
-	leankeel --output text source check-source --config Leanassay/leankeel.toml --paths Leanassay/Runtime.lean Leanassay/Check.lean LeanassayTest/Runtime.lean LeanassayTest/UnsignedGenerators.lean LeanassayTest/ExceptOverride.lean
+	leankeel --output text source check-source --config Leanassay/leankeel.toml --paths Leanassay/Runtime.lean Leanassay/Check.lean LeanassayTest/Runtime.lean LeanassayTest/UnsignedGenerators.lean LeanassayTest/ExceptOverride.lean LeanassayTest/Unit.lean
 
 .PHONY: check
 check: format-check check-deps lint build audit test
