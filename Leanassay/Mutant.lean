@@ -126,9 +126,14 @@ def short (s : String) : String :=
 def replaceNode (stx : Syntax) (replacement : String) : Option Edit := do
   return { start := ← stx.getPos?, stop := ← stx.getTailPos?, replacement }
 
-/-- Whether a pattern only matches anything: `_` or a variable. -/
-def isWildcard (pat : Syntax) : Bool :=
-  pat.isOfKind ``Parser.Term.hole || (pat.isIdent && pat.getId.isAtomic && pat.getId.toString.front.isLower)
+/-- Whether a pattern only matches anything: `_` or a variable, optionally parenthesized or
+type-ascribed. -/
+partial def isWildcard (pat : Syntax) : Bool :=
+  if pat.isOfKind ``Parser.Term.paren || pat.isOfKind ``Parser.Term.typeAscription then
+    pat.getNumArgs > 1 && isWildcard pat[1]
+  else
+    pat.isOfKind ``Parser.Term.hole ||
+      (pat.isIdent && pat.getId.isAtomic && !pat.getId.toString.isEmpty && pat.getId.toString.front.isLower)
 
 /-- Mutants from the arms of one `match` (or of a definition by pattern matching). -/
 def armMutants (src : SourceFile) (fn : Name) (alts : Array Syntax) : Array Mutant := Id.run do
@@ -200,6 +205,8 @@ where
             acc := acc.push { fn, change := .edits #[e], label := s!"{posOf src e.start}: {rawS} ↦ {new}" }
       return acc
     | .node _ kind args =>
+      if kind == `«term-_» || (!args.isEmpty && args[0]!.isAtom && args[0]!.getAtomVal == "-") then
+        return (args.extract 1 args.size).foldl (fun acc a => go a acc) acc
       if args.size == 3 && args[1]!.isAtom && operandSwaps.contains args[1]!.getAtomVal then
         let l := args[0]!
         let r := args[2]!
