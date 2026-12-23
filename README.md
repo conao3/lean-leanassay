@@ -106,9 +106,9 @@ For `#assay f g …`:
      of a list argument;
    - edits of the body: swapping a comparison, arithmetic or boolean operator, moving a numeric
      literal by one, swapping `take`/`drop`, `min`/`max` and similar pairs, swapping the operands
-     of `++`, `-`, `/`, `<`, giving a match arm the result of another arm, adding an arm before the
-     catch-all arm for a combination of constructors that has none, and swapping the branches of
-     an `if`.
+     of `++`, `-`, `/`, `%`, `<`, `≤`, `^`, giving a match arm the result of another arm, adding an
+     arm before the catch-all arm for a combination of constructors that has none, and swapping the
+     branches of an `if`.
 4. Each broken version is elaborated next to the original under a new name, together with the
    definitions between it and the theorems: those the statements reach that call it, directly or
    through each other, in any module of the same package. Versions that don't typecheck, or that
@@ -216,36 +216,47 @@ container at the full size at every level and doesn't stop.
   compiled body calls it. Structural recursion compiles the calls between the functions of a
   `mutual` block away, so a theorem that mentions only another function of the block is not
   found: audit the functions of the block in one `#assay`, or name the theorems with `using`.
-- The broken versions are elaborated from the source text, with the `open` commands of the file
-  and the `variable` commands before the declaration.
+- The broken versions are elaborated from the source text, with the `open` and `variable` commands
+  in scope at the declaration.
+- `assay.timeout` is checked between inputs during mutant test execution: it does not interrupt a
+  single input whose evaluation does not terminate, and it does not include mutant elaboration time
+  (`elabMutant`).
 
 ## Development
 
 ```sh
-nix develop -c make check            # format check, build, proof audit, tests
+nix develop -c make check                  # format, dep parity, lint, build, proof audit, tests
 nix develop -c scripts/update-expected.sh  # rewrite the expected output of LeanassayTest/
-nix build                             # build and test inside the Nix sandbox
+nix build                                  # build and test inside the Nix sandbox (without leankeel)
 ```
 
-`make check` runs Leankeel on the elaborated Lean environment. `Examples/`,
+`make check` checks `plausible` revision parity (`check-deps`), runs `shellcheck`, Python syntax
+validation, and `actionlint` (`lint`), builds `Leanassay` and `Examples`, runs Leankeel on the
+elaborated Lean environment (`audit`), and runs `lake test`. `Examples/`,
 `Leanassay.lean`, and every file under `Leanassay/` except `Leanassay/Runtime.lean` and
 `Leanassay/Check.lean` reject `sorry`, custom axioms, dependencies on non-standard
 axioms, unsafe declarations, `@[extern]`, and `@[implemented_by]`.
-`Leanassay/Runtime.lean` (which declares `Leanassay.assumed`) and `Leanassay/Check.lean`
-(which evaluates checks via `unsafe` / `@[implemented_by]`) reject `sorry`,
-`@[extern]`, and axiom dependencies outside `Leanassay/leankeel.toml`'s allowlist.
+`Leanassay/Runtime.lean` (which declares `Leanassay.assumed`), `Leanassay/Check.lean`
+(which evaluates checks via `unsafe` / `@[implemented_by]`), and the non-`#assay` tests in
+`LeanassayTest/` reject `sorry`, `@[extern]`, and axiom dependencies outside
+`Leanassay/leankeel.toml`'s allowlist.
 
 `Examples/LspTouchstone/` holds the Lean files of lsp-touchstone at commit
 [`3c19dae`](https://github.com/conao3/rust-lsp-touchstone/tree/3c19daee54f248abfad0f7540e3b65f11602375d/lean/LeanRustGen/Embed/lsp_touchstone),
 and `Examples/LspTouchstoneFixed/` the progress and position files at commit
 [`f77cc2b`](https://github.com/conao3/rust-lsp-touchstone/tree/f77cc2b/lean/LeanRustGen/Embed/lsp_touchstone),
 which adds the theorems that kill the holes `#assay` found in the earlier files.
-`Examples/Forms/` holds small files in the shapes of other corpora: functions that take a
-precondition proof, a property stated as `def P : Prop`, and a theorem in another module than the
-function, about a function that calls it (`Split/`), and the shapes of statements that run without a
-`Decidable` instance, over a type variable (`Shapes.lean`), and a function whose output has no
-decidable equality (`Uncompared.lean`), and a theorem that isn't executable (`Untestable.lean`) or
-kills no broken version (`ZeroKill.lean`) next to theorems that kill them all.
+`Examples/Forms/` holds small files covering individual features and shapes:
+precondition proofs (`Precond.lean`), top-level proposition definitions (`PropDef.lean`),
+proposition structures (`PropStruct.lean`), theorems in another module calling the audited function
+(`Split/`), `Except` results (`ExceptResult.lean`), fixed-width unsigned boundaries
+(`Unsigned.lean`), finite `Fin` and enum quantifiers (`FiniteGuards.lean`, `Quantifiers.lean`),
+statements without a `Decidable` instance or over a type variable (`Shapes.lean`), recursive and
+mutually recursive types (`Recursive.lean`), custom `Arbitrary` and `SampleableExt` container
+overrides (`SamplerOverrides.lean`), prefixed theorem names (`Prefixed.lean`), outputs without
+decidable equality or with noncomputable equality (`Uncompared.lean`, `UntestableCompare.lean`),
+non-executable statements (`Untestable.lean`), zero-kill theorems (`ZeroKill.lean`), and baseline
+warning, scope, renaming, and boundary regression cases (`Diagnostics.lean`).
 `Examples/Verina/A35.lean` is the
 task `verina_advanced_35` of [VERINA](https://github.com/sunblaze-ucb/verina) at commit `66b3ce5`,
 without its benchmark markers.
