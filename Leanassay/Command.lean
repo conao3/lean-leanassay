@@ -137,11 +137,16 @@ def chainTo (roots : Array Name) (stmts : Array Expr) (f : Name) : CoreM (Array 
   return #[f] ++ order.filter (· != f)
 
 /-- Renames identifiers in a command text by reparsing it. -/
-def renameText (renamed : Array Name) (text : String) : CommandElabM String := do
+def renameText (renamed : Array Name) (text : String) (ns : Name := .anonymous) :
+    CommandElabM String := do
+  let env ← getEnv
+  let existsOtherConst (c : Name) : Bool :=
+    (env.contains c && !renamed.contains c) ||
+      (!ns.isAnonymous && env.contains (ns ++ c) && !renamed.contains (ns ++ c))
   let src ← parseSource "<assay>" text
   let mut edits := #[]
   for cmd in src.commands do
-    edits := edits ++ renameEdits renamed mutantSuffix cmd
+    edits := edits ++ renameEdits renamed mutantSuffix cmd existsOtherConst
   return applyEdits text 0 text.rawEndPos edits
 
 /-- Substitutes the mutant names in a statement. -/
@@ -194,27 +199,32 @@ commands, each command once (a `mutual` block declares several of them). Returns
 not typecheck. -/
 def elabMutant (m : Mutant) (renamed : Array Name) (sources : Array (SourceFile × Syntax)) :
     CommandElabM Bool := do
+  let env ← getEnv
   let (src, cmd) := sources[0]!
   match m.change with
   | .replace value =>
     let info ← getConstInfo m.fn
     try
       liftCoreM <| addAndCompile <| .defnDecl {
-        name := mutantName (← getEnv) m.fn, levelParams := info.levelParams, type := info.type,
+        name := mutantName env m.fn, levelParams := info.levelParams, type := info.type,
         value, hints := .opaque, safety := .safe }
-    catch _ => return false
+    catch e =>
+      if e.isInterrupt then throw e
+      return false
   | .edits es =>
     let some s := cmd.getPos? | return false
     let some e := cmd.getTailPos? | return false
-    let text ← renameText renamed (applyEdits src.text s e es)
-    if ← elabText (wrap src cmd (declNamespace cmd m.fn) text) then return false
-  let mut done := #[textOf src cmd]
+    let ns := declNamespace cmd m.fn
+    let text ← renameText renamed (applyEdits src.text s e es) ns
+    if ← elabText (wrap src cmd ns text) then return false
+  let mut done : Array (Name × Option String.Pos.Raw) := #[(moduleOf env m.fn, cmd.getPos?)]
   for g in renamed, (gsrc, gcmd) in sources do
-    let original := textOf gsrc gcmd
-    if g == m.fn || done.contains original then continue
-    done := done.push original
-    let text ← renameText renamed original
-    if ← elabText (wrap gsrc gcmd (declNamespace gcmd g) text) then return false
+    let key := (moduleOf env g, gcmd.getPos?)
+    if g == m.fn || done.contains key then continue
+    done := done.push key
+    let ns := declNamespace gcmd g
+    let text ← renameText renamed (textOf gsrc gcmd) ns
+    if ← elabText (wrap gsrc gcmd ns text) then return false
   return true
 
 /-- Pads a string with spaces to a width. -/
@@ -382,7 +392,9 @@ def assay (fns : Array Name) (named : Option (Array Name)) (ref : Syntax) : Comm
         | none =>
           let verdict := if timedOut then .timeout else if compared then .equivalent else .inconclusive
           return { mutant := m, verdict, cells })
-        fun _ => return { mutant := m, verdict := .stillborn, cells := #[] }
+        fun e => do
+          if e.isInterrupt then throw e
+          return { mutant := m, verdict := .stillborn, cells := #[] }
       results := results.push r
   let shown := results.filter fun r => r.verdict matches .killed | .hole _ _ | .inconclusive | .timeout
   let width := shown.foldl (fun w r => max w r.mutant.label.length) 6
