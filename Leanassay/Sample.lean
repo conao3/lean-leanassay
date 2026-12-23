@@ -33,6 +33,7 @@ instance (priority := high) charArbitrary : Arbitrary Char where
     return wideChars[i.val]!
 
 private def unsignedNat (size : Nat) : Gen Nat := do
+  if size ≤ 1 then return 0
   let half := size / 2
   let maxValue := size - 1
   let boundaries := [0, min 1 maxValue, half - 1, half, maxValue - 1, maxValue]

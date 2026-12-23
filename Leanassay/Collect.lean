@@ -153,6 +153,9 @@ fuel only on the fields whose type is the type itself, and draws the others at t
 def recursiveArbitrary (ty : Name) : TermElabM (Option (Array Syntax)) := do
   let info ← getConstInfoInduct ty
   let block := info.all.toArray
+  for u in block do
+    if (← getConstInfoInduct u).numParams != info.numParams then
+      return none
   let genOf (t : Name) := mkIdent (t ++ `assayArbitrary)
   let fuel := mkIdent `fuel
   let mut recursive := false
@@ -203,25 +206,42 @@ def recursiveArbitrary (ty : Name) : TermElabM (Option (Array Syntax)) := do
   if (← getEnv).contains (ty ++ `assayArbitrary) then return some #[instCmd]
   return some #[← `(mutual $defs:command* end), instCmd]
 
+open TSyntax.Compat in
 /-- Gives a type that lacks them `Repr`, `DecidableEq`, `Arbitrary` and `Shrinkable`: the deriving
 handler's instance where one applies, and for the `Arbitrary` of a recursive type the generator of
 `recursiveArbitrary`. A type left without an instance makes the checks that need it not executable,
 which the report says. -/
 def ensureInstances (ty : Name) : CommandElabM Unit := do
   let id := mkIdent ty
+  let ti ← liftCoreM <| getConstInfoInduct ty
   let missing (cls : Name) : CommandElabM Bool := liftTermElabM do
     try
-      let inst ← mkAppM cls #[mkConst ty]
-      return (← trySynthInstance inst) matches .none
-    catch _ => return true
+      let argNames ← Deriving.mkInductArgNames ti
+      let binders := (← Deriving.mkImplicitBinders argNames)
+        ++ (← Deriving.mkInstImplicitBinders cls ti argNames)
+      let target ← Deriving.mkInductiveApp ti argNames
+      let instStx ← `(∀ $binders:bracketedBinder*, $(mkCIdent cls) $target)
+      let instTy ← Term.elabType instStx
+      Term.synthesizeSyntheticMVarsNoPostponing
+      forallTelescope instTy fun xs body =>
+        withNewLocalInstances xs 0 do
+          return (← trySynthInstance body) matches .none
+    catch e =>
+      if e.isInterrupt then throw e
+      return true
   let arbitrary ← match ← liftTermElabM (recursiveArbitrary ty) with
     | some cmds => pure (cmds.map (⟨·⟩ : Syntax → Command))
     | none => pure #[← `(deriving instance Plausible.Arbitrary for $id)]
+  let shrinkCmd ← liftTermElabM do
+    let argNames ← Deriving.mkInductArgNames ti
+    let binders ← Deriving.mkImplicitBinders argNames
+    let target ← Deriving.mkInductiveApp ti argNames
+    `(instance $binders:implicitBinder* : Plausible.Shrinkable $target := {})
   for (cls, cmds) in [
       (``Repr, #[← `(deriving instance Repr for $id)]),
       (``DecidableEq, #[← `(deriving instance DecidableEq for $id)]),
       (``Plausible.Arbitrary, arbitrary),
-      (``Plausible.Shrinkable, #[← `(instance : Plausible.Shrinkable $id := {})])] do
+      (``Plausible.Shrinkable, #[shrinkCmd])] do
     if ← missing cls then
       let before := (← get).messages
       let env ← getEnv
