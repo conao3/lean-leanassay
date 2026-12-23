@@ -49,17 +49,57 @@
             };
             nativeBuildInputs = [ pkgs.lean4 ];
             buildPhase = ''
-              export HOME=$TMPDIR
-              cp -r ${inputs.plausible} $TMPDIR/plausible
-              chmod -R u+w $TMPDIR/plausible
-              sed -i 's|^git = .*|path = "'$TMPDIR'/plausible"|; /^rev = /d' lakefile.toml
+              runHook preBuild
+              export HOME="$TMPDIR"
+              cp -r "${inputs.plausible}" "$TMPDIR/plausible"
+              chmod -R u+w "$TMPDIR/plausible"
+              PLAUSIBLE_DIR="$TMPDIR/plausible" awk '
+                BEGIN { q = sprintf("%c", 34) }
+                function flush(i, line) {
+                  if (!n) return
+                  for (i = 1; i <= n; i++) {
+                    line = buf[i]
+                    if (in_req && is_plausible) {
+                      if (line ~ /^git[[:space:]]*=/) {
+                        print "path = " q ENVIRON["PLAUSIBLE_DIR"] q
+                        continue
+                      }
+                      if (line ~ /^rev[[:space:]]*=/) continue
+                    }
+                    print line
+                  }
+                  n = 0
+                  in_req = 0
+                  is_plausible = 0
+                }
+                substr($0, 1, 2) == "[[" {
+                  flush()
+                  in_req = ($0 == "[[require]]")
+                }
+                {
+                  buf[++n] = $0
+                  if (in_req && $0 == ("name = " q "plausible" q)) {
+                    is_plausible = 1
+                  }
+                }
+                END { flush() }
+              ' lakefile.toml > "$TMPDIR/lakefile.toml"
+              mv "$TMPDIR/lakefile.toml" lakefile.toml
               lake build Leanassay Examples
+              runHook postBuild
+            '';
+            doCheck = true;
+            checkPhase = ''
+              runHook preCheck
               lake test
+              runHook postCheck
             '';
             installPhase = ''
-              mkdir -p $out
-              cp -r Leanassay.lean Leanassay lakefile.toml lean-toolchain $out/
-              cp -r .lake/build $out/build
+              runHook preInstall
+              mkdir -p "$out"
+              cp -r Leanassay.lean Leanassay lakefile.toml lean-toolchain "$out/"
+              cp -r .lake/build "$out/build"
+              runHook postInstall
             '';
           };
 
@@ -70,7 +110,10 @@
 
           devShells.default = pkgs.mkShell {
             packages = [
+              pkgs.actionlint
               pkgs.lean4
+              pkgs.python3
+              pkgs.shellcheck
               inputs.leankeel.packages.${system}.default
               config.treefmt.build.wrapper
             ];
