@@ -45,7 +45,7 @@ structure Summary where
   exhaustive : Bool := false
   /-- Whether the run stopped at its deadline before trying every input. -/
   timedOut : Bool := false
-  deriving Repr, Inhabited
+  deriving Repr, BEq, Inhabited
 
 /-- Prints a value for a counterexample. -/
 def showValue {α : Type} [Repr α] (a : α) : String :=

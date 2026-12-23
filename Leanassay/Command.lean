@@ -29,7 +29,7 @@ inductive Cell where
   | held
   | untested
   | skipped
-  deriving Inhabited
+  deriving Inhabited, Repr, BEq
 
 def Cell.symbol : Cell → String
   | .killed _ => "✗"
@@ -45,7 +45,7 @@ inductive Verdict' where
   | hole (theorem_ : String) (differs : List String)
   | inconclusive
   | timeout
-  deriving Inhabited
+  deriving Inhabited, Repr, BEq
 
 structure MutantResult where
   mutant : Mutant
@@ -53,28 +53,78 @@ structure MutantResult where
   cells : Array Cell
   deriving Inhabited
 
+/-- Formats declaration names as backtick-quoted, comma-separated text. -/
+def formatNames (ns : Array Name) : String :=
+  ", ".intercalate (ns.toList.map fun n => s!"`{n}`")
+
+/-- Last `k` components of `n` (at least 1 when `n` is not anonymous). -/
+def lastComponents (n : Name) (k : Nat) : Name :=
+  let cs := n.components
+  let keep := cs.drop (cs.length - max k 1)
+  keep.foldl (fun acc c => acc ++ c) Name.anonymous
+
+/-- Shortest suffix of `f` that distinguishes it from every other function in `fns` (just its
+final component when there is no collision). -/
+def fnLabel (fns : Array Name) (f : Name) : String := Id.run do
+  let uf := privateToUserName f
+  if uf.isAnonymous then return f.toString
+  let others := fns.filter fun g => g != f
+  let uOthers := others.map privateToUserName
+  let total := uf.components.length
+  for k in [1:total + 1] do
+    let cand := lastComponents uf k
+    if !uOthers.any (fun ug => lastComponents ug k == cand) then
+      return cand.toString
+  let rawTotal := f.components.length
+  for k in [1:rawTotal + 1] do
+    let cand := lastComponents f k
+    if !others.any (fun g => lastComponents g k == cand) then
+      return cand.toString
+  return uf.toString
+
 /-- Whether a run tried enough inputs that satisfied the hypotheses. -/
 def enoughTested (s : Summary) (minSatisfied : Nat) : Bool :=
   s.held > 0 && (s.exhaustive || s.held ≥ minSatisfied)
 
-/-- The definitions in `mods` that use `f`, directly or through each other, including `f`. -/
-def dependentsOf (mods : Array Name) (f : Name) : CoreM (Array Name) := do
+/-- Transitive reverse-dependency closure from `seeds` over `(decl, usedConstants)` pairs,
+excluding internal detail names unless explicitly included in `seeds`. -/
+def reachableDependents (defs : Array (Name × Array Name)) (seeds : Array Name) : Array Name := Id.run do
+  let mut revEdges : Std.HashMap Name (Array Name) := {}
+  for (n, used) in defs do
+    for u in used do
+      revEdges := revEdges.insert u ((revEdges.getD u #[]).push n)
+  let mut seen : NameSet := {}
+  let mut queue : Array Name := #[]
+  for f in seeds do
+    if !seen.contains f then
+      seen := seen.insert f
+      queue := queue.push f
+  let mut head := 0
+  while h : head < queue.size do
+    let cur := queue[head]
+    head := head + 1
+    for dep in revEdges.getD cur #[] do
+      if !seen.contains dep then
+        seen := seen.insert dep
+        queue := queue.push dep
+  let seedSet : NameSet := seeds.foldl (fun s f => s.insert f) {}
+  return queue.filter fun n => seedSet.contains n || !n.isInternalDetail
+
+/-- The definitions in `mods` that use any function in `fns`, directly or through each other,
+including `fns`, computed in a single pass over the environment. -/
+def dependentsOfMany (mods : Array Name) (fns : Array Name) : CoreM (Array Name) := do
   let env ← getEnv
-  let defs := env.constants.toList.filterMap fun (n, info) =>
+  let modSet : NameSet := mods.foldl (fun s m => s.insert m) {}
+  let defs := env.constants.fold (init := #[]) fun acc n info =>
     match info with
     | .defnInfo d =>
-      if mods.contains (moduleOf env n) then some (n, d.value.getUsedConstants) else none
-    | _ => none
-  let mut out := #[f]
-  let mut changed := true
-  while changed do
-    changed := false
-    for (n, used) in defs do
-      if out.contains n then continue
-      if used.any out.contains then
-        out := out.push n
-        changed := true
-  return out.filter (fun n => n == f || !n.isInternalDetail)
+      if modSet.contains (moduleOf env n) then acc.push (n, d.value.getUsedConstants) else acc
+    | _ => acc
+  return reachableDependents defs fns
+
+/-- The definitions in `mods` that use `f`, directly or through each other, including `f`. -/
+def dependentsOf (mods : Array Name) (f : Name) : CoreM (Array Name) :=
+  dependentsOfMany mods #[f]
 
 /-- The declaration a constant that Lean generated belongs to: `f` for `f.match_1`, `f._unary` and
 `f.eq_1`, keeping the private prefix of a private declaration. -/
@@ -243,6 +293,134 @@ def countFor (samples maxSamples minSatisfied : Nat) (s : Summary) : Nat :=
   if s.exhaustive || s.timedOut || s.counterexample.isSome || tried == 0 || s.held ≥ 4 * minSatisfied then samples
   else max samples (min maxSamples (4 * minSatisfied * (tried + s.generationFailures) / max s.held 1))
 
+/-- Classifies how one clause ran on a mutant, given its baseline outcome and `minSatisfied`. -/
+def cellOfOutcome (baseline mutantOutcome : Outcome) (minSatisfied : Nat) : Cell × Bool :=
+  match mutantOutcome with
+  | .ran s =>
+    let cell := match s.counterexample with
+      | some cex => .killed cex
+      | none =>
+        let complete := match baseline with
+          | .ran original => !original.timedOut && original.held + original.discarded > 0
+          | .untestable _ => false
+        if complete && !s.timedOut && enoughTested s minSatisfied then .held else .untested
+    (cell, s.timedOut)
+  | .untestable _ => (.untested, false)
+
+/-- Determines a mutant's verdict from its clause cells and timeout flag before output comparison,
+returning `none` when every dependent clause held and `differsUnder` comparison is needed. -/
+def verdictFromCells (cells : Array Cell) (timedOut : Bool) : Option Verdict' :=
+  if cells.any (fun c => c matches .killed _) then some .killed
+  else if timedOut then some .timeout
+  else
+    let allHeld := cells.all fun c => c matches .held | .skipped
+    if !allHeld || !cells.any (fun c => c matches .held) then some .inconclusive
+    else none
+
+/-- Determines a mutant's final verdict after running `differsUnder` output comparisons. -/
+def verdictAfterCompare (differs : Option (String × List String)) (timedOut compared : Bool) :
+    Verdict' :=
+  match differs with
+  | some (t, d) => .hole t d
+  | none => if timedOut then .timeout else if compared then .equivalent else .inconclusive
+
+/-- Formats the baseline report note for one clause run on the original functions. -/
+def formatBaselineNote (o : Outcome) : String :=
+  match o with
+  | .untestable r => s!"not executable: {r}"
+  | .ran s =>
+    match s.counterexample with
+    | some cex => s!"FAILS on the original: {", ".intercalate cex}"
+    | none =>
+      let satisfied := s.held
+      let tried := s.held + s.discarded
+      let how := if s.exhaustive then "all" else "random"
+      let failures := if s.generationFailures == 0 then ""
+        else s!"; generation failed on {s.generationFailures} attempts"
+      if s.timedOut then
+        s!"timed out after {tried} inputs, {satisfied} of them satisfying the hypotheses{failures}"
+      else if tried == 0 && s.generationFailures > 0 then
+        s!"no inputs generated{failures}"
+      else if satisfied == 0 then
+        s!"no input satisfies the hypotheses ({tried} {how} inputs){failures}"
+      else
+        s!"{satisfied}/{tried} {how} inputs satisfy the hypotheses{failures}"
+
+/-- Any warning produced by running clause `label` on the original functions. -/
+def baselineWarning? (label : String) (o : Outcome) : Option String :=
+  match o with
+  | .ran s =>
+    if s.counterexample.isSome then some s!"{label} fails on the original functions"
+    else if s.timedOut then
+      some s!"{label} timed out on the original functions"
+    else if s.held == 0 && s.discarded == 0 && s.generationFailures > 0 then
+      some s!"{label}: the generators produced no inputs, so the theorem was not tested"
+    else if s.held == 0 then
+      some s!"{label}: no input satisfies the hypotheses; the theorem may be vacuous"
+    else none
+  | .untestable r =>
+    some s!"{label} is not executable, so no broken version is run against it: {r}"
+
+/-- Formats the full `#assay` table and summary lines. -/
+def formatReport (clauseLabels : Array String) (baseline : Array Outcome)
+    (results : Array MutantResult) : String := Id.run do
+  let mut lines := #["theorems, run on the original functions:"]
+  for label in clauseLabels, o in baseline, i in [0:clauseLabels.size] do
+    lines := lines.push s!"  T{i + 1} {label}: {formatBaselineNote o}"
+  let shown := results.filter fun r =>
+    r.verdict matches .killed | .hole _ _ | .inconclusive | .timeout
+  let width := shown.foldl (fun w r => max w r.mutant.label.length) 6
+  lines := lines.push ""
+  let colWidth := max 3 (s!"T{clauseLabels.size}").length
+  let header := pad "mutant" width ++ "  " ++
+    " ".intercalate ((List.range clauseLabels.size).map fun i => pad s!"T{i + 1}" colWidth) ++
+    "  verdict"
+  lines := lines.push header
+  for r in shown do
+    let cells := " ".intercalate (r.cells.toList.map fun c => pad c.symbol colWidth)
+    let v := match r.verdict with
+      | .killed => "killed"
+      | .hole _ _ => "HOLE"
+      | .inconclusive => "untested"
+      | .timeout => "timeout"
+      | _ => ""
+    lines := lines.push s!"{pad r.mutant.label width}  {cells}  {v}"
+  let count (p : Verdict' → Bool) := (results.filter fun r => p r.verdict).size
+  let holes := results.filter fun r => r.verdict matches .hole _ _
+  lines := lines.push ""
+  lines := lines.push s!"{results.size} mutants: {count (fun v => v matches .killed)} killed, {holes.size} holes, {count (fun v => v matches .inconclusive)} untested, {count (fun v => v matches .equivalent)} equivalent, {count (fun v => v matches .timeout)} timed out, {count (fun v => v matches .stillborn)} stillborn"
+  return "\n".intercalate lines.toList
+
+/-- Collects all non-hole diagnostic warnings for an `#assay` run. -/
+def collectWarnings (fns : Array Name) (clauseLabels : Array String) (baseline : Array Outcome)
+    (results : Array MutantResult) : Array String := Id.run do
+  let mut warnings := #[]
+  for label in clauseLabels, o in baseline do
+    if let some w := baselineWarning? label o then
+      warnings := warnings.push w
+  for f in fns do
+    if !results.any fun r => r.mutant.fn == f && r.verdict matches .killed then
+      warnings := warnings.push
+        s!"no broken version of `{f.eraseMacroScopes}` was killed; the theorems are not shown to constrain it"
+  for label in clauseLabels, o in baseline, i in [0:clauseLabels.size] do
+    let .ran s := o | continue
+    if s.counterexample.isSome || s.held == 0 || s.timedOut then continue
+    let cellIs (p : Cell → Bool) (r : MutantResult) := (r.cells[i]?.map p).getD false
+    if results.any (cellIs (fun c => c matches .killed _)) then continue
+    if results.any fun r => r.verdict matches .killed && cellIs (fun c => c matches .held) r then
+      warnings := warnings.push
+        s!"{label} killed no broken version, while the other theorems killed some it held on; it is not shown to constrain the functions"
+  return warnings
+
+/-- Formats the hole diagnostics for every `.hole` mutant result. -/
+def holeMessages (results : Array MutantResult) : Array String :=
+  results.filterMap fun h =>
+    match h.verdict with
+    | .hole t d =>
+      let differs := s!"{t}: {", ".intercalate d}"
+      some s!"hole: `{h.mutant.label}` satisfies every theorem but changes the output on an input that satisfies the hypotheses of {differs}"
+    | _ => none
+
 /-- Runs every mutant of the functions against the theorems about them (`named`, or else the
 theorems in the functions' modules that mention them) and reports the result. -/
 def assay (fns : Array Name) (named : Option (Array Name)) (ref : Syntax) : CommandElabM Unit := do
@@ -253,17 +431,14 @@ def assay (fns : Array Name) (named : Option (Array Name)) (ref : Syntax) : Comm
   let thms ← match named with
     | some ts => pure ts
     | none => do
-      let mut affected := #[]
-      for f in fns do
-        for g in ← liftCoreM <| dependentsOf fnMods f do
-          if !affected.contains g then affected := affected.push g
+      let affected ← liftCoreM <| dependentsOfMany fnMods fns
       liftTermElabM <| theoremsAbout affected
+  if thms.isEmpty then
+    throwErrorAt ref "no theorem mentions {formatNames fns}"
   let mods := (fnMods ++ thms.map (moduleOf env)).foldl (fun acc m => if acc.contains m then acc else acc.push m) #[]
   let roots := mods.foldl (fun acc m => if acc.contains m.getRoot then acc else acc.push m.getRoot) #[]
   let propDefs ← liftTermElabM <| propDefsIn mods
   let statements ← thms.mapM fun t => liftTermElabM <| statementOf propDefs t
-  if thms.isEmpty then
-    throwErrorAt ref "no theorem mentions {fns}"
   let types := statements ++ (← fns.mapM fun f => return (← getConstInfo f).type)
   for i in ← liftCoreM <| inductiveClosure roots types do
     ensureInstances i
@@ -282,34 +457,6 @@ def assay (fns : Array Name) (named : Option (Array Name)) (ref : Syntax) : Comm
       | .untestable _ => samples
     counts := counts.push count
     baseline := baseline.push (← if count == samples then pure first else runClause c.statement count ((← IO.monoMsNow) + timeout))
-  let mut lines := #["theorems, run on the original functions:"]
-  let mut warnings := #[]
-  for c in clauses, o in baseline, i in [0:clauses.size] do
-    let note := match o with
-      | .untestable r => s!"not executable: {r}"
-      | .ran s =>
-        match s.counterexample with
-        | some cex => s!"FAILS on the original: {", ".intercalate cex}"
-        | none =>
-          let satisfied := s.held
-          let tried := s.held + s.discarded
-          let how := if s.exhaustive then "all" else "random"
-          let failures := if s.generationFailures == 0 then ""
-            else s!"; generation failed on {s.generationFailures} attempts"
-          if s.timedOut then s!"timed out after {tried} inputs, {satisfied} of them satisfying the hypotheses{failures}"
-          else if tried == 0 && s.generationFailures > 0 then s!"no inputs generated{failures}"
-          else if satisfied == 0 then s!"no input satisfies the hypotheses ({tried} {how} inputs){failures}"
-          else s!"{satisfied}/{tried} {how} inputs satisfy the hypotheses{failures}"
-    lines := lines.push s!"  T{i + 1} {c.label}: {note}"
-    match o with
-    | .ran s =>
-      if s.counterexample.isSome then warnings := warnings.push m!"{c.label} fails on the original functions"
-      else if s.timedOut then
-        warnings := warnings.push m!"{c.label} timed out on the original functions"
-      else if s.held == 0 && s.discarded == 0 && s.generationFailures > 0 then
-        warnings := warnings.push m!"{c.label}: the generators produced no inputs, so the theorem was not tested"
-      else if s.held == 0 then warnings := warnings.push m!"{c.label}: no input satisfies the hypotheses; the theorem may be vacuous"
-    | .untestable r => warnings := warnings.push m!"{c.label} is not executable, so no broken version is run against it: {r}"
   let mut results := #[]
   for f in fns do
     let chain ← liftCoreM <| chainTo roots statements f
@@ -337,8 +484,9 @@ def assay (fns : Array Name) (named : Option (Array Name)) (ref : Syntax) : Comm
           sources := sources.push (gsrc, gcmd)
     let (src, cmd) := sources[0]!
     let reps ← liftTermElabM <| replacements f
-    let mutants := reps.map (fun (l, v) => { fn := f, label := s!"{f.componentsRev.head!} := {l}", change := .replace v : Mutant })
-      ++ (editMutants src f (← declarationOf src cmd f)).map fun m => { m with label := s!"{f.componentsRev.head!}: {m.label}" }
+    let fLabel := fnLabel fns f
+    let mutants := reps.map (fun (l, v) => { fn := f, label := s!"{fLabel} := {l}", change := .replace v : Mutant })
+      ++ (editMutants src f (← declarationOf src cmd f)).map fun m => { m with label := s!"{fLabel}: {m.label}" }
     for m in mutants do
       let r : MutantResult ← withoutModifyingEnv <| tryCatch (do
         if !(← elabMutant m renamed sources) then
@@ -358,25 +506,12 @@ def assay (fns : Array Name) (named : Option (Array Name)) (ref : Syntax) : Comm
           if !usable then
             cells := cells.push Cell.untested
             continue
-          let cell ← match ← runClause (substitute (← getEnv) renamed c.statement) count deadline with
-            | .ran s =>
-              if s.timedOut then timedOut := true
-              match s.counterexample with
-              | some cex => pure (Cell.killed cex)
-              | none =>
-                let complete := match b with
-                  | .ran original => !original.timedOut && original.held + original.discarded > 0
-                  | .untestable _ => false
-                pure (if complete && !s.timedOut && enoughTested s minSatisfied then Cell.held else Cell.untested)
-            | .untestable _ => pure Cell.untested
+          let mo ← runClause (substitute (← getEnv) renamed c.statement) count deadline
+          let (cell, cellTimedOut) := cellOfOutcome b mo minSatisfied
+          if cellTimedOut then timedOut := true
           cells := cells.push cell
-        if cells.any (· matches .killed _) then
-          return { mutant := m, verdict := .killed, cells }
-        if timedOut then
-          return { mutant := m, verdict := .timeout, cells }
-        let held := cells.all fun c => c matches .held | .skipped
-        if !held || !cells.any (· matches .held) then
-          return { mutant := m, verdict := .inconclusive, cells }
+        if let some v := verdictFromCells cells timedOut then
+          return { mutant := m, verdict := v, cells }
         let mut differs := none
         let mut compared := false
         for c in clauses, b in baseline, count in counts do
@@ -386,54 +521,29 @@ def assay (fns : Array Name) (named : Option (Array Name)) (ref : Syntax) : Comm
           if let .ran s ← runClause stmt count deadline then
             if s.held > 0 then compared := true
             if s.timedOut then timedOut := true
-            differs := s.counterexample.map (c.label, ·)
-        match differs with
-        | some (t, d) => return { mutant := m, verdict := .hole t d, cells }
-        | none =>
-          let verdict := if timedOut then .timeout else if compared then .equivalent else .inconclusive
-          return { mutant := m, verdict, cells })
+            differs := s.counterexample.map fun d => (c.label, d)
+        return { mutant := m, verdict := verdictAfterCompare differs timedOut compared, cells })
         fun e => do
           if e.isInterrupt then throw e
           return { mutant := m, verdict := .stillborn, cells := #[] }
       results := results.push r
-  let shown := results.filter fun r => r.verdict matches .killed | .hole _ _ | .inconclusive | .timeout
-  let width := shown.foldl (fun w r => max w r.mutant.label.length) 6
-  lines := lines.push ""
-  let colWidth := max 3 (s!"T{clauses.size}").length
-  let header := pad "mutant" width ++ "  " ++ " ".intercalate ((List.range clauses.size).map fun i => pad s!"T{i + 1}" colWidth) ++ "  verdict"
-  lines := lines.push header
-  for r in shown do
-    let cells := " ".intercalate (r.cells.toList.map fun c => pad c.symbol colWidth)
-    let v := match r.verdict with
-      | .killed => "killed"
-      | .hole _ _ => "HOLE"
-      | .inconclusive => "untested"
-      | .timeout => "timeout"
-      | _ => ""
-    lines := lines.push s!"{pad r.mutant.label width}  {cells}  {v}"
-  let count (p : Verdict' → Bool) := results.filter (p ·.verdict) |>.size
-  let holes := results.filter (·.verdict matches .hole _ _)
-  lines := lines.push ""
-  lines := lines.push s!"{results.size} mutants: {count (· matches .killed)} killed, {holes.size} holes, {count (· matches .inconclusive)} untested, {count (· matches .equivalent)} equivalent, {count (· matches .timeout)} timed out, {count (· matches .stillborn)} stillborn"
-  logInfoAt ref (MessageData.ofFormat (Std.Format.text ("\n".intercalate lines.toList)))
-  for f in fns do
-    if !results.any fun r => r.mutant.fn == f && r.verdict matches .killed then
-      warnings := warnings.push m!"no broken version of `{f}` was killed; the theorems are not shown to constrain it"
-  for c in clauses, o in baseline, i in [0:clauses.size] do
-    let .ran s := o | continue
-    if s.counterexample.isSome || s.held == 0 || s.timedOut then continue
-    let cellIs (p : Cell → Bool) (r : MutantResult) := (r.cells[i]?.map p).getD false
-    if results.any (cellIs (· matches .killed _)) then continue
-    if results.any fun r => r.verdict matches .killed && cellIs (· matches .held) r then
-      warnings := warnings.push m!"{c.label} killed no broken version, while the other theorems killed some it held on; it is not shown to constrain the functions"
-  for w in warnings do
-    logWarningAt ref w
-  for h in holes do
-    let differs := match h.verdict with
-      | .hole t d => s!"{t}: {", ".intercalate d}"
-      | _ => ""
-    let msg := m!"hole: `{h.mutant.label}` satisfies every theorem but changes the output on an input that satisfies the hypotheses of {differs}"
-    if assay.failOnHole.get opts then logErrorAt ref msg else logWarningAt ref msg
+  let clauseLabels := clauses.map Clause.label
+  logInfoAt ref (MessageData.ofFormat (Std.Format.text (formatReport clauseLabels baseline results)))
+  for w in collectWarnings fns clauseLabels baseline results do
+    logWarningAt ref m!"{w}"
+  for msg in holeMessages results do
+    if assay.failOnHole.get opts then logErrorAt ref m!"{msg}" else logWarningAt ref m!"{msg}"
+
+/-- Human-readable kind of a constant for `#assay` argument diagnostics. -/
+def constKindLabel : ConstantInfo → String
+  | .defnInfo _ => "a definition"
+  | .thmInfo _ => "a theorem"
+  | .inductInfo _ => "an inductive type"
+  | .ctorInfo _ => "a constructor"
+  | .opaqueInfo _ => "an opaque declaration"
+  | .axiomInfo _ => "an axiom"
+  | .recInfo _ => "a recursor"
+  | .quotInfo _ => "a quotient primitive"
 
 /-- `#assay f g …` runs broken versions of `f`, `g`, … against the theorems about them.
 `#assay f g … using t₁ t₂ …` runs them against the theorems `t₁`, `t₂`, … instead, which may be in
@@ -442,9 +552,26 @@ syntax (name := assayCmd) "#assay " ident+ (" using " ident+)? : command
 
 @[command_elab assayCmd]
 def elabLeanassay : CommandElab := fun stx => do
-  let resolve (i : Syntax) := liftCoreM <| realizeGlobalConstNoOverloadWithInfo i
-  let fns ← stx[1].getArgs.mapM resolve
-  let named ← if stx[2].isNone then pure none else some <$> stx[2][1].getArgs.mapM resolve
+  let resolveFn (idStx : Syntax) : CommandElabM Name := do
+    let fn ← liftCoreM <| realizeGlobalConstNoOverloadWithInfo idStx
+    let info ← getConstInfo fn
+    match info with
+    | .defnInfo _ => return fn
+    | .thmInfo _ =>
+      throwErrorAt idStx "`{fn}` is a theorem, not a function definition; pass the function to `#assay` and list theorems after `using`"
+    | _ =>
+      throwErrorAt idStx "`{fn}` is {constKindLabel info}, not a function definition; pass a `def` function to `#assay`"
+  let resolveThm (idStx : Syntax) : CommandElabM Name := do
+    let thm ← liftCoreM <| realizeGlobalConstNoOverloadWithInfo idStx
+    let info ← getConstInfo thm
+    let ok ← match info with
+      | .thmInfo _ => pure true
+      | _ => liftTermElabM <| isProp info.type
+    unless ok do
+      throwErrorAt idStx "`{thm}` after `using` is not a theorem (`{info.type}` is not a proposition); pass theorem names after `using`"
+    return thm
+  let fns ← stx[1].getArgs.mapM resolveFn
+  let named ← if stx[2].isNone then pure none else some <$> stx[2][1].getArgs.mapM resolveThm
   assay fns named stx
 
 end Leanassay

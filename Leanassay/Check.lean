@@ -91,7 +91,7 @@ inductive Outcome where
   /-- The clause could not be run; the string says why. -/
   | untestable (reason : String)
   | ran (summary : Summary)
-  deriving Inhabited
+  deriving Repr, BEq, Inhabited
 
 /-- The values of a type when it is an enumeration (every constructor has no fields) or `Bool`. -/
 def enumValues? (ty : Expr) : MetaM (Option (Array Expr)) := do
