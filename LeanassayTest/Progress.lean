@@ -32,7 +32,7 @@ step: 19:3: add | .created, .finish => some .ended            ·   ✗   ✗   �
 step: 19:3: add | .begun, .begin => some .begun               ·   ·   ·   ·   ·   ·   ·    HOLE
 step: 19:3: add | .begun, .begin => some .ended               ·   ·   ·   ·   ·   ·   ·    HOLE
 
-19 mutants: 17 killed, 2 holes, 0 untested, 0 equivalent, 0 timed out, 0 stillborn
+19 mutants: 17 killed, 2 holes, 0 untested, 0 equivalent, 0 timed out, 0 stillborn, 0 unwired, 0 errors
 ---
 warning: hole: `step: 19:3: add | .begun, .begin => some .begun` satisfies every theorem but changes the output on an input that satisfies the hypotheses of begun_never_returns_to_created: k := proved.ProgressKind.begin
 ---

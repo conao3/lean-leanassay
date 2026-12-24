@@ -7,7 +7,10 @@ writes for a recursive type.
 plausible's `Char` generator draws code points below the sample size, so it never produces a
 character outside the Basic Multilingual Plane. Specifications about UTF-8 and UTF-16 widths need
 characters of every width, so this generator mixes ASCII with two-, three- and four-byte
-characters.
+characters. The generators of `Char`, `UInt8` to `UInt64` and `BitVec n` are definitions, not
+instances: `withBoundaryGenerators` in `Leanassay/Collect.lean` puts them in place of plausible's
+instances while `#assay` runs, so that importing this file changes no instance and an instance of
+the user's own wins.
 -/
 
 open Plausible
@@ -27,7 +30,8 @@ def wideChars : List Char :=
     [Char.ofNat 0x7F, Char.ofNat 0x80, Char.ofNat 0x7FF, Char.ofNat 0x800, Char.ofNat 0xFFFF,
       Char.ofNat 0x10000, Char.ofNat 0x10FFFF]
 
-instance (priority := high) charArbitrary : Arbitrary Char where
+/-- Generates `wideChars`. -/
+@[reducible] def charArbitrary : Arbitrary Char where
   arbitrary := do
     let i ← Gen.choose Nat 0 (wideChars.length - 1) (by decide)
     return wideChars[i.val]!
@@ -43,19 +47,19 @@ private def unsignedNat (size : Nat) : Gen Nat := do
   let hi := if i.val == boundaries.length then maxValue else min sampleSize maxValue
   return (← Gen.choose Nat 0 hi (Nat.zero_le _)).val
 
-instance (priority := high) uint8Arbitrary : Arbitrary UInt8 where
+@[reducible] def uint8Arbitrary : Arbitrary UInt8 where
   arbitrary := UInt8.ofNat <$> unsignedNat UInt8.size
 
-instance (priority := high) uint16Arbitrary : Arbitrary UInt16 where
+@[reducible] def uint16Arbitrary : Arbitrary UInt16 where
   arbitrary := UInt16.ofNat <$> unsignedNat UInt16.size
 
-instance (priority := high) uint32Arbitrary : Arbitrary UInt32 where
+@[reducible] def uint32Arbitrary : Arbitrary UInt32 where
   arbitrary := UInt32.ofNat <$> unsignedNat UInt32.size
 
-instance (priority := high) uint64Arbitrary : Arbitrary UInt64 where
+@[reducible] def uint64Arbitrary : Arbitrary UInt64 where
   arbitrary := UInt64.ofNat <$> unsignedNat UInt64.size
 
-instance (priority := high) bitVecArbitrary : Arbitrary (BitVec n) where
+@[reducible] def bitVecArbitrary (n : Nat) : Arbitrary (BitVec n) where
   arbitrary := BitVec.ofNat n <$> unsignedNat (2 ^ n)
 
 instance (priority := low) finArbitrary : Arbitrary (Fin n) where

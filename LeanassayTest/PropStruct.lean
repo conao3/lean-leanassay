@@ -18,7 +18,7 @@ adjust: 4:16: 1 ↦ 0                    ·   ·   ✗   ✗   ·    killed
 adjust: 4:23: 2 ↦ 3                    ✗   ✗   ·   ·   ·    killed
 adjust: 4:23: 2 ↦ 1                    ·   ·   ·   ·   ·    HOLE
 
-7 mutants: 4 killed, 3 holes, 0 untested, 0 equivalent, 0 timed out, 0 stillborn
+7 mutants: 4 killed, 3 holes, 0 untested, 0 equivalent, 0 timed out, 0 stillborn, 0 unwired, 0 errors
 ---
 warning: adjust_with_slot killed no broken version, while the other theorems killed some it held on; it is not shown to constrain the functions
 ---

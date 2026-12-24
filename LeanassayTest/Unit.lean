@@ -144,7 +144,7 @@ private def okBase : Outcome := .ran { held := 50, discarded := 10 }
 #guard formatBaselineNote (.ran { held := 0, discarded := 10 }) ==
   "no input satisfies the hypotheses (10 random inputs)"
 #guard formatBaselineNote (.ran { held := 3, discarded := 1, timedOut := true }) ==
-  "timed out after 4 inputs, 3 of them satisfying the hypotheses"
+  "timed out"
 #guard formatBaselineNote (.ran { held := 4, discarded := 0, exhaustive := true }) ==
   "4/4 all inputs satisfy the hypotheses"
 
@@ -179,4 +179,47 @@ private def sampleResults : Array MutantResult := #[
 ]
 
 #guard (formatReport #["t_main", "t_weak"] #[okBase, okBase] sampleResults).endsWith
-  "2 mutants: 1 killed, 1 holes, 0 untested, 0 equivalent, 0 timed out, 0 stillborn"
+  "2 mutants: 1 killed, 1 holes, 0 untested, 0 equivalent, 0 timed out, 0 stillborn, 0 unwired, 0 errors"
+
+-- `collectWarnings` on versions without a verdict from the theorems, and the rows of `formatReport`
+-- that only `verbose` shows.
+private def undecidedResults : Array MutantResult := #[
+  { mutant := { fn := `Pkg.f, label := "a", change := .edits #[] }, verdict := .killed,
+    cells := #[.killed []] },
+  { mutant := { fn := `Pkg.f, label := "b", change := .edits #[] }, verdict := .timeout,
+    cells := #[.untested] },
+  { mutant := { fn := `Pkg.f, label := "c", change := .edits #[] }, verdict := .inconclusive,
+    cells := #[.untested] },
+  { mutant := { fn := `Pkg.f, label := "d", change := .edits #[] }, verdict := .inconclusive,
+    cells := #[.untested] },
+  { mutant := { fn := `Pkg.f, label := "e", change := .edits #[] }, verdict := .unwired,
+    cells := #[], reason := "the copy of `g` uses `f`" },
+  { mutant := { fn := `Pkg.f, label := "f", change := .edits #[] }, verdict := .error,
+    cells := #[], reason := "first\n  second" },
+  { mutant := { fn := `Pkg.f, label := "g", change := .edits #[] }, verdict := .stillborn,
+    cells := #[], reason := "type\n  mismatch" }
+]
+
+#guard collectWarnings #[`Pkg.f] #["t"] #[okBase] undecidedResults == #[
+  "1 broken version of `Pkg.f` was not run, because the copies still use original definitions: the copy of `g` uses `f`",
+  "1 broken version of `Pkg.f` was not run to the end, because of an error: `f`: first second",
+  "1 broken version of `Pkg.f` timed out; the theorems are not shown to rule them out"
+]
+
+#guard (collectWarnings #[`Pkg.f] #["t"] #[okBase] undecidedResults (warnOnUntested := true)).back? ==
+  some "2 broken versions of `Pkg.f` are untested; the theorems are not shown to rule them out"
+
+#guard (collectWarnings #[`Pkg.f] #["t"] #[okBase] undecidedResults
+    (copyErrors := #[(`Pkg.f, "no\n  notation")]))[0]? ==
+  some "the unmodified copy of `Pkg.f` does not elaborate, so the broken versions that edit its body are stillborn: no notation"
+
+private def rowOf (report label : String) : Option String :=
+  report.splitOn "\n" |>.find? (·.startsWith (label ++ " "))
+
+#guard rowOf (formatReport #["t"] #[okBase] undecidedResults) "g" == none
+#guard rowOf (formatReport #["t"] #[okBase] undecidedResults (verbose := true)) "g" ==
+  some "g            stillborn: type mismatch"
+#guard rowOf (formatReport #["t"] #[okBase] undecidedResults) "e" == some "e            unwired"
+
+-- The names of `MutantVerdict` under `Verdict'`.
+#guard (Verdict'.killed : Verdict') == MutantVerdict.killed

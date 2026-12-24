@@ -54,7 +54,7 @@ step := fun _ _ => none                                       ·   ?   ?   ·   
 step: 19:3: add | .begun, .begin => some .begun               ·   ·   ·   ·   ·   ·   ·    HOLE
 …
 
-19 mutants: 17 killed, 2 holes, 0 untested, 0 equivalent, 0 timed out, 0 stillborn
+19 mutants: 17 killed, 2 holes, 0 untested, 0 equivalent, 0 timed out, 0 stillborn, 0 unwired, 0 errors
 warning: hole: `step: 19:3: add | .begun, .begin => some .begun` satisfies every theorem but changes the output on an input that satisfies the hypotheses of begun_never_returns_to_created: k := proved.ProgressKind.begin
 ```
 
@@ -106,13 +106,18 @@ For `#assay f g …`:
      of a list argument;
    - edits of the body: swapping a comparison, arithmetic or boolean operator, moving a numeric
      literal by one, swapping `take`/`drop`, `min`/`max` and similar pairs, swapping the operands
-     of `++`, `-`, `/`, `%`, `<`, `≤`, `^`, giving a match arm the result of another arm, adding an
+     of `++`, `-`, `/`, `%`, `^`, giving a match arm the result of another arm, adding an
      arm before the catch-all arm for a combination of constructors that has none, and swapping the
      branches of an `if`.
 4. Each broken version is elaborated next to the original under a new name, together with the
    definitions between it and the theorems: those the statements reach that call it, directly or
-   through each other, in any module of the same package. Versions that don't typecheck, or that
-   raise an error when they are run, are counted as stillborn.
+   through each other, in any module of the same package. Versions that don't typecheck, or whose
+   type is no longer the original's, are counted as `stillborn`. The function is also elaborated once
+   without any change; if that fails, a warning says so, because the edits of its body are then
+   stillborn for lack of their context (such as a `local notation`) and not for what they change.
+   A version is `unwired`, and isn't run, when one of the copies still uses an original definition,
+   such as a caller that reaches the function through a notation. A version on which `#assay` itself
+   fails is an `error`. Both get a warning.
 5. Every column is run on the broken version. A cell is `✗` when an input satisfies the hypotheses
    but not the conclusion, `·` when enough inputs satisfied the hypotheses and the conclusion held,
    `?` when too few inputs satisfied the hypotheses or the column doesn't run, and `-` when the
@@ -128,8 +133,11 @@ the outputs in the statements can be compared is reported as `untested`. Leanass
 low-priority decidable equality for `Except ε α` when both payload types have it. This also
 allows equations with `.ok` and `.error` to run without a user-provided instance.
 
-Each broken version has `assay.timeout` milliseconds to run the columns. A version that isn't
-killed before then is reported as `timeout`.
+How many inputs a column tries is fixed by the options, not by the clock. `assay.timeout` is a safety
+net for versions that don't terminate: each broken version has that many milliseconds to run the
+columns, and each column has as many to run on the original functions. The inputs run on a thread of
+their own, which is abandoned at the deadline even in the middle of an input. A version that isn't
+killed before then is reported as `timeout`, with a warning.
 
 A function none of whose broken versions is killed gets a warning: the theorems are not shown to
 constrain it. A column that kills no broken version also gets a warning when it held on a version
@@ -137,10 +145,15 @@ that another column killed, such as a tautology next to a theorem that kills eve
 column that timed out or found no satisfying input on the original, or that held only on versions
 reported as `untested`, `timeout` or `HOLE`, gets no such warning: the other warnings cover it.
 Original columns that time out or generate no inputs warn and cannot be used to declare a hole.
-With the warnings for holes, for columns that aren't executable and for hypotheses that no input
-satisfies, this makes `lake build --wfail` on a file of `#assay` commands a check that the
+With the warnings for holes, for versions that are `timeout`, `unwired` or `error`, for columns that
+aren't executable and for hypotheses that no input satisfies, this makes `lake build --wfail` on a file of `#assay` commands a check that the
 theorems about each audited function run, rule out a broken version, each rule one out when the
-others do, and leave no hole among the versions tried.
+others do, and leave no hole among the versions tried. Versions that are `untested` get a warning only
+with `assay.warnOnUntested`.
+
+The warning for a hole is at the place in the source that the version changes when the function is in
+the same file as `#assay`, and at the `#assay` command otherwise. The other messages are at the
+command.
 
 Inputs are random, from a fixed seed, so a run always gives the same table. When every binder has
 a type whose constructors have no fields, and the product of their sizes is at most
@@ -151,7 +164,9 @@ random stream before the next attempt. The `Char` generator mixes ASCII with cha
 every UTF-8 and UTF-16 width and the code points at the boundaries between widths.
 The `UInt8`, `UInt16`, `UInt32`, `UInt64` and `BitVec n` generators mix size-limited and
 full-width random draws with values just below and at the midpoint and maximum, plus zero
-and one. A binder of type `Fin n` can be sampled when its bound is another input. A draw
+and one. These generators replace plausible's instances only while `#assay` runs, at a priority below
+the default one: an `Arbitrary` instance that you declare for one of these types is used instead,
+also for the fields of a structure whose generator `#assay` derives. A binder of type `Fin n` can be sampled when its bound is another input. A draw
 with bound zero fails because the type is empty.
 
 The generator of a recursive type (a constructor field's type mentions the type, or one declared
@@ -159,7 +174,7 @@ with it in a `mutual` block) shrinks the size on the way to every recursive fiel
 type itself gets the size left after the constructor, split among the constructor's recursive
 fields. A field that holds the type inside another one (`children : List Node`, `Option Node`)
 gets the square root of the size, for the container and the values in it: a type with one such
-field comes out with 1 to 15 nodes at size 30, the default largest size. At size 0 a constructor
+field comes out with 1 to 15 nodes at size 30, the default bound. At size 0 a constructor
 without recursive fields is picked, or the containers come out empty. This covers nested
 inductive types and recursive structures, for which plausible's derived generator draws the
 container at the full size at every level and doesn't stop.
@@ -172,10 +187,12 @@ container at the full size at every level and doesn't stop.
 | `assay.maxSamples` | 30000 | ceiling for increasing random attempts when few inputs satisfy the hypotheses |
 | `assay.minSatisfied` | 20 | inputs that must satisfy the hypotheses before a cell counts as `·` |
 | `assay.enumLimit` | 4096 | largest number of inputs tried exhaustively, also the limit per enumerated quantifier |
-| `assay.maxSize` | 30 | largest size passed to the generators |
+| `assay.maxSize` | 30 | bound of the sizes passed to the generators: input `i` of `n` (from 0) has size `i * maxSize / n`, rounded down, so the largest is just below it |
 | `assay.seed` | 0 | seed of the random inputs |
-| `assay.timeout` | 30000 | milliseconds a broken version may spend running the columns |
+| `assay.timeout` | 30000 | milliseconds a broken version may spend running the columns, and each column on the original functions |
 | `assay.failOnHole` | false | report holes as errors, so that `lake build` fails |
+| `assay.warnOnUntested` | false | warn about the broken versions reported as `untested` |
+| `assay.verbose` | false | also show the `equivalent` and `stillborn` versions in the table, with the first error of each stillborn one |
 
 ## Limits
 
@@ -216,11 +233,12 @@ container at the full size at every level and doesn't stop.
   compiled body calls it. Structural recursion compiles the calls between the functions of a
   `mutual` block away, so a theorem that mentions only another function of the block is not
   found: audit the functions of the block in one `#assay`, or name the theorems with `using`.
-- The broken versions are elaborated from the source text, with the `open` and `variable` commands
-  in scope at the declaration.
-- `assay.timeout` is checked between inputs during mutant test execution: it does not interrupt a
-  single input whose evaluation does not terminate, and it does not include mutant elaboration time
-  (`elabMutant`).
+- The broken versions are elaborated from the source text, with the `open`, `universe` and
+  `variable` commands in scope at the declaration.
+- Lean cannot stop a computation from outside, so an input that is abandoned at `assay.timeout` keeps
+  its thread busy, and may keep allocating memory, until it ends or the process exits. An input that
+  overflows the stack still ends the process.
+- `assay.timeout` does not include the time to elaborate the broken versions.
 
 ## Development
 
@@ -256,7 +274,8 @@ mutually recursive types (`Recursive.lean`), custom `Arbitrary` and `SampleableE
 overrides (`SamplerOverrides.lean`), prefixed theorem names (`Prefixed.lean`), outputs without
 decidable equality or with noncomputable equality (`Uncompared.lean`, `UntestableCompare.lean`),
 non-executable statements (`Untestable.lean`), zero-kill theorems (`ZeroKill.lean`), and baseline
-warning, scope, renaming, and boundary regression cases (`Diagnostics.lean`).
+warning, scope, renaming, and boundary regression cases (`Diagnostics.lean`), and `Arbitrary`
+instances that win over the boundary generators (`GeneratorPriority.lean`).
 `Examples/Verina/A35.lean` is the
 task `verina_advanced_35` of [VERINA](https://github.com/sunblaze-ucb/verina) at commit `66b3ce5`,
 without its benchmark markers.

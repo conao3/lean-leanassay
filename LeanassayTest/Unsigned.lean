@@ -28,7 +28,7 @@ step64: 7:43: + ↦ -                                      -   ✗    killed
 step64: 7:45: 1 ↦ 2                                      -   ✗    killed
 step64: 7:45: 1 ↦ 0                                      -   ✗    killed
 
-20 mutants: 20 killed, 0 holes, 0 untested, 0 equivalent, 0 timed out, 0 stillborn
+20 mutants: 20 killed, 0 holes, 0 untested, 0 equivalent, 0 timed out, 0 stillborn, 0 unwired, 0 errors
 -/
 #guard_msgs in
 #assay Forms.Unsigned.step32 Forms.Unsigned.step64

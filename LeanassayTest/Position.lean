@@ -18,7 +18,6 @@ unitWidth: 9:17: | .utf8, c => c.utf8Size ↦ 1                                 
 unitWidth: 10:18: | .utf16, c => if c.val < 0x10000 then 1 else 2 ↦ c.utf8Size            ·   ·   ·   ·   ·   ·    HOLE
 unitWidth: 10:18: | .utf16, c => if c.val < 0x10000 then 1 else 2 ↦ 1                     ·   ·   ·   ·   ·   ·    HOLE
 unitWidth: 10:42: swap the branches of if                                                 ·   ·   ·   ·   ·   ·    HOLE
-unitWidth: 10:27: swap the operands of <                                                  ·   ·   ·   ·   ·   ·    HOLE
 unitWidth: 10:27: < ↦ ≤                                                                   ·   ·   ·   ·   ·   ·    HOLE
 unitWidth: 10:27: < ↦ >                                                                   ·   ·   ·   ·   ·   ·    HOLE
 unitWidth: 10:29: 0x10000 ↦ 65537                                                         ·   ·   ·   ·   ·   ·    HOLE
@@ -56,7 +55,6 @@ resolveList: 27:10: = ↦ ≠                                                   
 resolveList: 27:12: 0 ↦ 1                                                                 -   ✗   ·   ·   ✗   ·    killed
 resolveList: 27:26: 0 ↦ 1                                                                 -   ✗   ·   ·   ·   ·    killed
 resolveList: 28:36: swap the branches of if                                               -   ✗   ✗   ·   ·   ✗    killed
-resolveList: 28:15: swap the operands of <                                                -   ✗   ✗   ·   ·   ✗    killed
 resolveList: 28:15: < ↦ ≤                                                                 -   ✗   ·   ·   ·   ✗    killed
 resolveList: 28:15: < ↦ >                                                                 -   ✗   ✗   ·   ·   ✗    killed
 resolveList: 28:48: 0 ↦ 1                                                                 -   ·   ·   ✗   ✗   ·    killed
@@ -71,7 +69,7 @@ offsetList: 33:18: 0 ↦ 1                                                      
 offsetList: 34:18: 1 ↦ 0                                                                  -   ✗   ·   -   ✗   ·    killed
 offsetList: 34:37: + ↦ -                                                                  -   ✗   ✗   -   ·   ✗    killed
 
-72 mutants: 43 killed, 15 holes, 1 untested, 1 equivalent, 0 timed out, 12 stillborn
+70 mutants: 42 killed, 14 holes, 1 untested, 1 equivalent, 0 timed out, 12 stillborn, 0 unwired, 0 errors
 ---
 warning: hole: `unitWidth: 9:17: | .utf8, c => c.utf8Size ↦ if c.val < 0x10000 then 1 else 2` satisfies every theorem but changes the output on an input that satisfies the hypotheses of unitWidth_pos: e := proved.Encoding.utf8, c := '漢'
 ---
@@ -80,8 +78,6 @@ warning: hole: `unitWidth: 10:18: | .utf16, c => if c.val < 0x10000 then 1 else 
 warning: hole: `unitWidth: 10:18: | .utf16, c => if c.val < 0x10000 then 1 else 2 ↦ 1` satisfies every theorem but changes the output on an input that satisfies the hypotheses of unitWidth_pos: e := proved.Encoding.utf16, c := '😀'
 ---
 warning: hole: `unitWidth: 10:42: swap the branches of if` satisfies every theorem but changes the output on an input that satisfies the hypotheses of unitWidth_pos: e := proved.Encoding.utf16, c := '߿'
----
-warning: hole: `unitWidth: 10:27: swap the operands of <` satisfies every theorem but changes the output on an input that satisfies the hypotheses of unitWidth_pos: e := proved.Encoding.utf16, c := '߿'
 ---
 warning: hole: `unitWidth: 10:27: < ↦ ≤` satisfies every theorem but changes the output on an input that satisfies the hypotheses of unitWidth_pos: e := proved.Encoding.utf16, c := '𐀀'
 ---

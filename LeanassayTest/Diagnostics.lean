@@ -23,7 +23,7 @@ inc: 18:30: + ↦ -        ✗   ?   ?   ?    killed
 inc: 18:32: 1 ↦ 2        ·   ?   ?   ?    untested
 inc: 18:32: 1 ↦ 0        ✗   ?   ?   ?    killed
 
-6 mutants: 5 killed, 0 holes, 1 untested, 0 equivalent, 0 timed out, 0 stillborn
+6 mutants: 5 killed, 0 holes, 1 untested, 0 equivalent, 0 timed out, 0 stillborn, 0 unwired, 0 errors
 ---
 warning: inc_empty: the generators produced no inputs, so the theorem was not tested
 ---
@@ -50,7 +50,7 @@ inc: 18:30: + ↦ -        ✗    killed
 inc: 18:32: 1 ↦ 2        ·    HOLE
 inc: 18:32: 1 ↦ 0        ✗    killed
 
-6 mutants: 5 killed, 1 holes, 0 untested, 0 equivalent, 0 timed out, 0 stillborn
+6 mutants: 5 killed, 1 holes, 0 untested, 0 equivalent, 0 timed out, 0 stillborn, 0 unwired, 0 errors
 ---
 warning: hole: `inc: 18:32: 1 ↦ 2` satisfies every theorem but changes the output on an input that satisfies the hypotheses of inc_pos: n := 0
 -/
@@ -70,7 +70,7 @@ inc: 18:30: + ↦ -        ?    untested
 inc: 18:32: 1 ↦ 2        ?    untested
 inc: 18:32: 1 ↦ 0        ?    untested
 
-6 mutants: 0 killed, 0 holes, 6 untested, 0 equivalent, 0 timed out, 0 stillborn
+6 mutants: 0 killed, 0 holes, 6 untested, 0 equivalent, 0 timed out, 0 stillborn, 0 unwired, 0 errors
 ---
 warning: inc_pos: no input satisfies the hypotheses; the theorem may be vacuous
 ---
@@ -93,7 +93,7 @@ inc: 18:30: + ↦ -        ✗    killed
 inc: 18:32: 1 ↦ 2        ·    HOLE
 inc: 18:32: 1 ↦ 0        ✗    killed
 
-6 mutants: 5 killed, 1 holes, 0 untested, 0 equivalent, 0 timed out, 0 stillborn
+6 mutants: 5 killed, 1 holes, 0 untested, 0 equivalent, 0 timed out, 0 stillborn, 0 unwired, 0 errors
 ---
 warning: hole: `inc: 18:32: 1 ↦ 2` satisfies every theorem but changes the output on an input that satisfies the hypotheses of inc_pos: n := 0
 -/
@@ -114,7 +114,7 @@ inc: 18:30: + ↦ -        ✗    killed
 inc: 18:32: 1 ↦ 2        ·    HOLE
 inc: 18:32: 1 ↦ 0        ✗    killed
 
-6 mutants: 5 killed, 1 holes, 0 untested, 0 equivalent, 0 timed out, 0 stillborn
+6 mutants: 5 killed, 1 holes, 0 untested, 0 equivalent, 0 timed out, 0 stillborn, 0 unwired, 0 errors
 ---
 warning: hole: `inc: 18:32: 1 ↦ 2` satisfies every theorem but changes the output on an input that satisfies the hypotheses of inc_pos: n := 0
 -/
@@ -137,7 +137,7 @@ Right.step := fun _ => default  -   ✗    killed
 Right.step := fun _ => false    -   ✗    killed
 Right.step := fun _ => true     -   ✗    killed
 
-8 mutants: 7 killed, 0 holes, 0 untested, 1 equivalent, 0 timed out, 0 stillborn
+8 mutants: 7 killed, 0 holes, 0 untested, 1 equivalent, 0 timed out, 0 stillborn, 0 unwired, 0 errors
 -/
 #guard_msgs in
 #assay Forms.Collide.Left.step Forms.Collide.Right.step using Forms.Collide.steps_spec
@@ -157,7 +157,7 @@ topLevelBump: 10:13: 1 ↦ 0                    ✗   -    killed
 topLevelBump: 10:20: 2 ↦ 3                    ✗   -    killed
 topLevelBump: 10:20: 2 ↦ 1                    ✗   -    killed
 
-7 mutants: 7 killed, 0 holes, 0 untested, 0 equivalent, 0 timed out, 0 stillborn
+7 mutants: 7 killed, 0 holes, 0 untested, 0 equivalent, 0 timed out, 0 stillborn, 0 unwired, 0 errors
 -/
 #guard_msgs in
 #assay topLevelBump
@@ -181,7 +181,7 @@ adjust: 57:14: + ↦ -        ✗    killed
 adjust: 57:16: 1 ↦ 2        ✗    killed
 adjust: 57:16: 1 ↦ 0        ✗    killed
 
-6 mutants: 6 killed, 0 holes, 0 untested, 0 equivalent, 0 timed out, 0 stillborn
+6 mutants: 6 killed, 0 holes, 0 untested, 0 equivalent, 0 timed out, 0 stillborn, 0 unwired, 0 errors
 -/
 #guard_msgs in
 #assay proved.auditMod.adjust
@@ -198,7 +198,7 @@ invert := fun _ => false    ✗   ✗    killed
 invert := fun _ => true     ✗   ✗    killed
 invert := fun x => x        ✗   ✗    killed
 
-4 mutants: 4 killed, 0 holes, 0 untested, 0 equivalent, 0 timed out, 0 stillborn
+4 mutants: 4 killed, 0 holes, 0 untested, 0 equivalent, 0 timed out, 0 stillborn, 0 unwired, 0 errors
 -/
 #guard_msgs in
 #assay Forms.DupCaller.invert
@@ -224,7 +224,7 @@ signedCode: 85:43: swap the branches of if                                 ·   
 signedCode: 85:51: 2 ↦ 3                                                   ·   ·   ✗    killed
 signedCode: 85:51: 2 ↦ 1                                                   ·   ·   ✗    killed
 
-15 mutants: 12 killed, 0 holes, 0 untested, 1 equivalent, 0 timed out, 2 stillborn
+15 mutants: 12 killed, 0 holes, 0 untested, 1 equivalent, 0 timed out, 2 stillborn, 0 unwired, 0 errors
 -/
 #guard_msgs in
 #assay Forms.MutantSyntax.signedCode
@@ -241,7 +241,7 @@ edgeSum := fun _ _ => default  ?    untested
 edgeSum := fun _ _ => zero     ?    untested
 edgeSum: 101:28: + ↦ -         ?    untested
 
-9 mutants: 0 killed, 0 holes, 3 untested, 0 equivalent, 0 timed out, 6 stillborn
+9 mutants: 0 killed, 0 holes, 3 untested, 0 equivalent, 0 timed out, 6 stillborn, 0 unwired, 0 errors
 ---
 warning: edgeSum_eq is not executable, so no broken version is run against it: `∀ (i : Fin 4), Forms.AssumedBoundary.inBounds xs ↑i` is not decidable
 ---
@@ -260,7 +260,7 @@ edgeSum := fun _ _ => default  ✗    killed
 edgeSum := fun _ _ => zero     ✗    killed
 edgeSum: 101:28: + ↦ -         ✗    killed
 
-9 mutants: 3 killed, 0 holes, 0 untested, 0 equivalent, 0 timed out, 6 stillborn
+9 mutants: 3 killed, 0 holes, 0 untested, 0 equivalent, 0 timed out, 6 stillborn, 0 unwired, 0 errors
 -/
 #guard_msgs in
 #assay Forms.AssumedBoundary.edgeSum
@@ -282,7 +282,7 @@ unboxBool := fun _ => default  ✗    killed
 unboxBool := fun _ => false    ✗    killed
 unboxBool := fun _ => true     ✗    killed
 
-3 mutants: 3 killed, 0 holes, 0 untested, 0 equivalent, 0 timed out, 0 stillborn
+3 mutants: 3 killed, 0 holes, 0 untested, 0 equivalent, 0 timed out, 0 stillborn, 0 unwired, 0 errors
 -/
 #guard_msgs in
 #assay Forms.ParamInduct.unboxBool
@@ -297,7 +297,7 @@ unboxBool := fun _ => default  ✗    killed
 unboxBool := fun _ => false    ✗    killed
 unboxBool := fun _ => true     ✗    killed
 
-3 mutants: 3 killed, 0 holes, 0 untested, 0 equivalent, 0 timed out, 0 stillborn
+3 mutants: 3 killed, 0 holes, 0 untested, 0 equivalent, 0 timed out, 0 stillborn, 0 unwired, 0 errors
 -/
 #guard_msgs in
 #assay Forms.ParamInduct.unboxBool
@@ -310,7 +310,7 @@ info: theorems, run on the original functions:
 mutant                        T1   verdict
 keepTagged := fun _ _ x => x  ?    untested
 
-1 mutants: 0 killed, 0 holes, 1 untested, 0 equivalent, 0 timed out, 0 stillborn
+1 mutants: 0 killed, 0 holes, 1 untested, 0 equivalent, 0 timed out, 0 stillborn, 0 unwired, 0 errors
 ---
 warning: keepTagged_eq is not executable, so no broken version is run against it: cannot synthesize `Forms.CheckBounds.NonIntTag Int` after specializing type variables to `Int`
 ---
@@ -332,7 +332,7 @@ alwaysTwo: 135:13: 2 ↦ 1       ✗   ?    killed
 alwaysTwo: 135:20: 2 ↦ 3       ✗   ?    killed
 alwaysTwo: 135:20: 2 ↦ 1       ✗   ?    killed
 
-7 mutants: 6 killed, 0 holes, 0 untested, 1 equivalent, 0 timed out, 0 stillborn
+7 mutants: 6 killed, 0 holes, 0 untested, 1 equivalent, 0 timed out, 0 stillborn, 0 unwired, 0 errors
 ---
 warning: alwaysTwo_even.2 is not executable, so no broken version is run against it: `Forms.CheckBounds.evenByRec (Forms.CheckBounds.alwaysTwo b)` is not decidable
 -/

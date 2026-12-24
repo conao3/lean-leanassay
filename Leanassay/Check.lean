@@ -30,7 +30,7 @@ register_option assay.seed : Nat := {
 
 register_option assay.maxSize : Nat := {
   defValue := 30
-  descr := "the largest size passed to the generators"
+  descr := "the bound that the sizes passed to the generators grow towards"
 }
 
 register_option assay.minSatisfied : Nat := {
@@ -376,12 +376,18 @@ def resultOf (binders : Array Expr) (hyps : Array Expr) (concl : Expr) : MetaM E
   let thunk := mkApp2 (mkConst ``Thunk.mk [0]) strs (.lam `_ (mkConst ``Unit) shown .default)
   mkAppM ``Prod.mk #[v, thunk]
 
-unsafe def evalSummaryImpl (e : Expr) : MetaM (IO Summary) :=
-  evalExpr (IO Summary) (mkApp (mkConst ``IO) (mkConst ``Leanassay.Summary)) e
+unsafe def evalSummaryImpl (e : Expr) : MetaM (Unit → IO Summary) := do
+  let ty ← mkArrow (mkConst ``Unit) (mkApp (mkConst ``IO) (mkConst ``Leanassay.Summary))
+  evalExpr (Unit → IO Summary) ty (.lam `_ (mkConst ``Unit) e .default)
 
-/-- Evaluates an expression of type `IO Summary`. -/
+/-- Evaluates a closed expression of type `IO Summary`, delayed so that nothing in it is computed
+before the result is applied. -/
 @[implemented_by evalSummaryImpl]
-opaque evalSummary (e : Expr) : MetaM (IO Summary)
+opaque evalSummary (e : Expr) : MetaM (Unit → IO Summary)
+
+/-- Evaluates and runs a closed expression of type `IO Summary` under `isolated`. -/
+def runSummary (deadline : Nat) (e : Expr) : MetaM Summary := do
+  isolated deadline (← evalSummary (← instantiateMVars e))
 
 /-- A statement over one type: its universe parameters set to 0, its binders of type `Type` set to
 `Int`, and its instance binders given the instances found for `Int`. -/
@@ -487,8 +493,8 @@ def runStatement (stmt : Expr) (count deadline : Nat) (onlyAll := false) : MetaM
         for x in binders.reverse, vs in enums.reverse do
           let lst ← mkListLit (← inferType x) vs.toList
           acc ← mkAppM ``List.flatMap #[← mkLambdaFVars #[x] acc, lst]
-        let run := mkApp2 (mkConst ``Leanassay.runAll) acc (toExpr deadline)
-        return .ran (← (← evalSummary (← instantiateMVars run)))
+        return .ran (← runSummary deadline
+          (mkApp2 (mkConst ``Leanassay.runAll) acc (toExpr deadline)))
       if onlyAll then throwError "the inputs are too many to try them all"
       let gen ← mkAppOptM ``Pure.pure #[mkConst ``Plausible.Gen [0], none, none, res]
       let mut acc := gen
@@ -499,7 +505,7 @@ def runStatement (stmt : Expr) (count deadline : Nat) (onlyAll := false) : MetaM
         acc ← mkAppM ``Bind.bind #[s, ← mkLambdaFVars #[x] acc]
       let run := mkApp5 (mkConst ``Leanassay.runRandom) acc
         (toExpr count) (toExpr (assay.maxSize.get opts)) (toExpr (assay.seed.get opts)) (toExpr deadline)
-      return .ran (← (← evalSummary (← instantiateMVars run)))
+      return .ran (← runSummary deadline run)
   catch e =>
     if e.isInterrupt then throw e
     return .untestable (← e.toMessageData.toString)

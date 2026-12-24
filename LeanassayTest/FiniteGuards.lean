@@ -24,7 +24,7 @@ isLast: 24:11: 1 ↦ 2                   -   -   -   ✗    killed
 isLast: 24:11: 1 ↦ 0                   -   -   -   ✗    killed
 isLast: 24:13: == ↦ !=                 -   -   -   ✗    killed
 
-13 mutants: 13 killed, 0 holes, 0 untested, 0 equivalent, 0 timed out, 0 stillborn
+13 mutants: 13 killed, 0 holes, 0 untested, 0 equivalent, 0 timed out, 0 stillborn, 0 unwired, 0 errors
 ---
 warning: onlyExpectedValue killed no broken version, while the other theorems killed some it held on; it is not shown to constrain the functions
 -/

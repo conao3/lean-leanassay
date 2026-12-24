@@ -24,7 +24,7 @@ firstSelected := fun _ => false     -   -   -   -   -   -   -   -   ✗    kille
 firstSelected: 79:6: 0 ↦ 1          -   -   -   -   -   -   -   -   ✗    killed
 firstSelected: 79:10: == ↦ !=       -   -   -   -   -   -   -   -   ✗    killed
 
-11 mutants: 9 killed, 0 holes, 0 untested, 2 equivalent, 0 timed out, 0 stillborn
+11 mutants: 9 killed, 0 holes, 0 untested, 2 equivalent, 0 timed out, 0 stillborn, 0 unwired, 0 errors
 -/
 #guard_msgs in
 #assay Forms.SamplerOverrides.startsSelected Forms.SamplerOverrides.callbackCount Forms.SamplerOverrides.firstSelected
@@ -37,7 +37,7 @@ mutant                        T1   verdict
 depIndex := fun _ => default  ?    untested
 depIndex := fun _ => zero     ?    untested
 
-2 mutants: 0 killed, 0 holes, 2 untested, 0 equivalent, 0 timed out, 0 stillborn
+2 mutants: 0 killed, 0 holes, 2 untested, 0 equivalent, 0 timed out, 0 stillborn, 0 unwired, 0 errors
 ---
 warning: depIndex_lt is not executable, so no broken version is run against it: no `Arbitrary` or `SampleableExt` sampler for `(n : Nat) × Fin n`
 ---

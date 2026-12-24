@@ -10,7 +10,7 @@ mkBox: 8:33: + ↦ -  ·    untested
 mkBox: 8:35: 1 ↦ 2  ·    untested
 mkBox: 8:35: 1 ↦ 0  ·    untested
 
-3 mutants: 0 killed, 0 holes, 3 untested, 0 equivalent, 0 timed out, 0 stillborn
+3 mutants: 0 killed, 0 holes, 3 untested, 0 equivalent, 0 timed out, 0 stillborn, 0 unwired, 0 errors
 ---
 warning: no broken version of `Forms.UntestableCompare.mkBox` was killed; the theorems are not shown to constrain it
 -/

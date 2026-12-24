@@ -242,7 +242,7 @@ def declNamespace (cmd : Syntax) (n : Name) : Name := Id.run do
     ns := ns.getPrefix
   return ns
 
-/-- The `open` and `variable` commands in `src` that are still in scope at `cmd`, tracking nested
+/-- The `open`, `universe` and `variable` commands in `src` that are still in scope at `cmd`, tracking nested
 `section`, `namespace`, and `end` blocks up to `cmd`. -/
 def activeContextBefore (src : SourceFile) (cmd : Syntax) : Array String := Id.run do
   let pos := cmd.getPos?.getD 0
@@ -262,22 +262,24 @@ def activeContextBefore (src : SourceFile) (cmd : Syntax) : Array String := Id.r
       let n := if c[1].getNumArgs == 0 then 1 else max 1 c[1][0].getId.getNumParts
       for _ in [0:n] do
         if stack.size > 1 then stack := stack.pop
-    else if c.isOfKind ``Command.open || c.isOfKind ``Command.variable then
+    else if c.isOfKind ``Command.open || c.isOfKind ``Command.universe ||
+        c.isOfKind ``Command.variable then
       let top := stack.back!.push (textOf src c)
       stack := stack.pop.push top
   return stack.foldl (· ++ ·) #[]
 
 /-- Wraps the text of a command of a source file in an isolated scope (`section` for the root
-namespace, `namespace` otherwise) together with the `open` and `variable` commands active at that
+namespace, `namespace` otherwise) together with the `open`, `universe` and `variable` commands active at that
 command. -/
 def wrap (src : SourceFile) (cmd : Syntax) (ns : Name) (body : String) : String :=
   let pre := "\n".intercalate (activeContextBefore src cmd).toList
   if ns.isAnonymous then s!"section\n{pre}\n{body}\nend\n"
   else s!"namespace {ns}\n{pre}\n{body}\nend {ns}\n"
 
-/-- Elaborates the commands in a text, restoring `messages`, `infoState`, and `scopes` even if
-elaboration throws. Returns whether any command logged an error. -/
-partial def elabText (text : String) : CommandElabM Bool := do
+/-- Elaborates the commands in a text outside every namespace and section, with the current options,
+restoring `messages`, `infoState`, and `scopes` even if
+elaboration throws. Returns the first error of the parser or of a command, or `none`. -/
+partial def elabText (text : String) : CommandElabM (Option String) := do
   let inputCtx := mkInputContext text "<assay>"
   let s0 ← get
   let before := s0.messages
@@ -285,17 +287,18 @@ partial def elabText (text : String) : CommandElabM Bool := do
   let scopesBefore := s0.scopes
   modify fun s => { s with messages := {} }
   try
-    let parseFailed ← withScope (fun sc => { sc with opts := sc.opts.setBool `Elab.async false }) do
+    let parseLog ← withScope (fun sc => { header := "", opts := sc.opts.setBool `Elab.async false }) do
       withReader ({ · with fileMap := FileMap.ofString text, fileName := "<assay>" }) do
         loop inputCtx {} {}
-    let hasErrors := (← get).messages.hasErrors
-    return parseFailed || hasErrors
+    let errors := (parseLog ++ (← get).messages).toList.filter (·.severity matches .error)
+    errors.head?.mapM fun m => m.data.toString
   finally
     modify fun s => { s with messages := before, infoState := infoBefore, scopes := scopesBefore }
 where
-  loop (inputCtx : InputContext) (state : ModuleParserState) (log : MessageLog) : CommandElabM Bool := do
+  loop (inputCtx : InputContext) (state : ModuleParserState) (log : MessageLog) :
+      CommandElabM MessageLog := do
     let (cmd, state, log) := parseCommand inputCtx { env := ← getEnv, options := ← getOptions } state log
-    if isTerminalCommand cmd then return log.hasErrors
+    if isTerminalCommand cmd then return log
     elabCommand cmd
     loop inputCtx state log
 

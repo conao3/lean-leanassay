@@ -23,6 +23,16 @@ register_option assay.timeout : Nat := {
   descr := "milliseconds a mutant may spend running the theorems before it is reported as timed out"
 }
 
+register_option assay.warnOnUntested : Bool := {
+  defValue := false
+  descr := "warn about the broken versions that are reported as untested"
+}
+
+register_option assay.verbose : Bool := {
+  defValue := false
+  descr := "also show the equivalent and stillborn mutants, with the first error of each stillborn one"
+}
+
 /-- How one clause ran against a mutant. -/
 inductive Cell where
   | killed (counterexample : List String)
@@ -38,19 +48,37 @@ def Cell.symbol : Cell → String
   | .skipped => "-"
 
 /-- What a mutant came to. -/
-inductive Verdict' where
+inductive MutantVerdict where
+  /-- It does not elaborate. -/
   | stillborn
   | equivalent
   | killed
   | hole (theorem_ : String) (differs : List String)
   | inconclusive
   | timeout
+  /-- A copied definition still refers to an original one, so the theorems would run against a mix
+  of the two. -/
+  | unwired
+  /-- `#assay` itself failed on it. -/
+  | error
   deriving Inhabited, Repr, BEq
+
+/-- Another name of `MutantVerdict`. -/
+abbrev Verdict' := MutantVerdict
+
+namespace Verdict'
+export MutantVerdict (stillborn equivalent killed hole inconclusive timeout unwired error)
+end Verdict'
 
 structure MutantResult where
   mutant : Mutant
-  verdict : Verdict'
+  verdict : MutantVerdict
+  /-- One cell per clause, or none when the mutant did not get as far as running the clauses. -/
   cells : Array Cell
+  /-- Why the mutant is `stillborn`, `unwired` or `error`. -/
+  reason : String := ""
+  /-- Where the mutant changes the source, when that is in the file being elaborated. -/
+  ref? : Option Syntax := none
   deriving Inhabited
 
 /-- Formats declaration names as backtick-quoted, comma-separated text. -/
@@ -244,11 +272,27 @@ def sameOutput (f : Name) : MetaM Expr := do
     let rhs := mkAppN (.const f us) xs
     mkForallFVars xs (← mkEq lhs rhs)
 
+/-- The first of the elaborated copies of `renamed` whose type is not the original's, as an error. The
+copy of a function that no longer uses one of its `variable`s takes fewer arguments, and then the
+statements don't apply to it. -/
+def typeMismatch? (renamed : Array Name) : MetaM (Option String) := do
+  let env ← getEnv
+  for g in renamed do
+    let some copy := env.find? (mutantName env g) | continue
+    let info ← getConstInfo g
+    let expected := substitute env renamed info.type
+    let us := info.levelParams.map mkLevelParam
+    let same ← if copy.levelParams.length != us.length then pure false else
+      withNewMCtxDepth <| isDefEq (copy.type.instantiateLevelParams copy.levelParams us) expected
+    unless same do
+      return some s!"the copy of `{privateToUserName g}` has the type `{← ppExpr copy.type}`, not `{← ppExpr expected}`"
+  return none
+
 /-- Elaborates a mutant and the functions that depend on it, given with their source files and
-commands, each command once (a `mutual` block declares several of them). Returns `false` if it does
-not typecheck. -/
+commands, each command once (a `mutual` block declares several of them). Returns the first error, or
+`none` if everything typechecks. -/
 def elabMutant (m : Mutant) (renamed : Array Name) (sources : Array (SourceFile × Syntax)) :
-    CommandElabM Bool := do
+    CommandElabM (Option String) := do
   let env ← getEnv
   let (src, cmd) := sources[0]!
   match m.change with
@@ -260,13 +304,13 @@ def elabMutant (m : Mutant) (renamed : Array Name) (sources : Array (SourceFile 
         value, hints := .opaque, safety := .safe }
     catch e =>
       if e.isInterrupt then throw e
-      return false
+      return some (← e.toMessageData.toString)
   | .edits es =>
-    let some s := cmd.getPos? | return false
-    let some e := cmd.getTailPos? | return false
+    let some s := cmd.getPos? | throwError "no source position for {m.fn}"
+    let some e := cmd.getTailPos? | throwError "no source position for {m.fn}"
     let ns := declNamespace cmd m.fn
     let text ← renameText renamed (applyEdits src.text s e es) ns
-    if ← elabText (wrap src cmd ns text) then return false
+    if let some err ← elabText (wrap src cmd ns text) then return some err
   let mut done : Array (Name × Option String.Pos.Raw) := #[(moduleOf env m.fn, cmd.getPos?)]
   for g in renamed, (gsrc, gcmd) in sources do
     let key := (moduleOf env g, gcmd.getPos?)
@@ -274,8 +318,51 @@ def elabMutant (m : Mutant) (renamed : Array Name) (sources : Array (SourceFile 
     done := done.push key
     let ns := declNamespace gcmd g
     let text ← renameText renamed (textOf gsrc gcmd) ns
-    if ← elabText (wrap gsrc gcmd ns text) then return false
-  return true
+    if let some err ← elabText (wrap gsrc gcmd ns text) then return some err
+  liftTermElabM <| typeMismatch? renamed
+
+/-- The references to an original definition that are left in the copies of `renamed`, each as the
+copied definition and the original it still uses. A copy is searched together with the definitions
+Lean generated for it. The function replaced whole (`replaced`) is not searched, because its value
+is not a copy, and neither are theorems, because proofs don't run. -/
+def unwiredUses (env : Environment) (renamed : Array Name) (replaced : Option Name) :
+    Array (Name × Name) := Id.run do
+  let isOriginal (c : Name) : Bool :=
+    renamed.contains c && (env.find? c matches some (.defnInfo _) | some (.opaqueInfo _))
+  let mut out := #[]
+  for g in renamed do
+    if replaced == some g then continue
+    let copy := mutantName env g
+    let mut seen : NameSet := {}
+    let mut pending := #[copy]
+    while !pending.isEmpty do
+      let c := pending.back!
+      pending := pending.pop
+      if seen.contains c then continue
+      seen := seen.insert c
+      let value ← match env.find? c with
+        | some (.defnInfo d) => d.value
+        | some (.opaqueInfo o) => o.value
+        | _ => continue
+      -- The calls of a `partial` definition are only in the version that the compiler uses.
+      pending := pending.push (Compiler.mkUnsafeRecName c)
+      for u in value.getUsedConstants do
+        if isOriginal u then
+          if !out.contains (g, u) then out := out.push (g, u)
+        else if copy.isPrefixOf u then pending := pending.push u
+  return out
+
+/-- Where a mutant changes the source: its first edit, or the function's name for a whole
+replacement. `none` when the function is not in the file being elaborated. -/
+def mutantRef? (m : Mutant) : CommandElabM (Option Syntax) := do
+  if ((← getEnv).getModuleIdxFor? m.fn).isSome then return none
+  let range? ← match m.change with
+    | .edits es => pure <| es[0]?.map fun e => (e.start, e.stop)
+    | .replace _ => do
+      let map ← getFileMap
+      pure <| (← findDeclarationRanges? m.fn).map fun r =>
+        (map.ofPosition r.selectionRange.pos, map.ofPosition r.selectionRange.endPos)
+  return range?.map fun (start, stop) => .ofRange ⟨start, stop⟩
 
 /-- Pads a string with spaces to a width. -/
 def pad (s : String) (w : Nat) : String :=
@@ -309,7 +396,7 @@ def cellOfOutcome (baseline mutantOutcome : Outcome) (minSatisfied : Nat) : Cell
 
 /-- Determines a mutant's verdict from its clause cells and timeout flag before output comparison,
 returning `none` when every dependent clause held and `differsUnder` comparison is needed. -/
-def verdictFromCells (cells : Array Cell) (timedOut : Bool) : Option Verdict' :=
+def verdictFromCells (cells : Array Cell) (timedOut : Bool) : Option MutantVerdict :=
   if cells.any (fun c => c matches .killed _) then some .killed
   else if timedOut then some .timeout
   else
@@ -319,27 +406,26 @@ def verdictFromCells (cells : Array Cell) (timedOut : Bool) : Option Verdict' :=
 
 /-- Determines a mutant's final verdict after running `differsUnder` output comparisons. -/
 def verdictAfterCompare (differs : Option (String × List String)) (timedOut compared : Bool) :
-    Verdict' :=
+    MutantVerdict :=
   match differs with
   | some (t, d) => .hole t d
   | none => if timedOut then .timeout else if compared then .equivalent else .inconclusive
 
 /-- Formats the baseline report note for one clause run on the original functions. -/
-def formatBaselineNote (o : Outcome) : String :=
+def formatBaselineNote (o : Outcome) : String := Id.run do
   match o with
   | .untestable r => s!"not executable: {r}"
   | .ran s =>
     match s.counterexample with
     | some cex => s!"FAILS on the original: {", ".intercalate cex}"
     | none =>
+      if s.timedOut then return "timed out"
       let satisfied := s.held
       let tried := s.held + s.discarded
       let how := if s.exhaustive then "all" else "random"
       let failures := if s.generationFailures == 0 then ""
         else s!"; generation failed on {s.generationFailures} attempts"
-      if s.timedOut then
-        s!"timed out after {tried} inputs, {satisfied} of them satisfying the hypotheses{failures}"
-      else if tried == 0 && s.generationFailures > 0 then
+      if tried == 0 && s.generationFailures > 0 then
         s!"no inputs generated{failures}"
       else if satisfied == 0 then
         s!"no input satisfies the hypotheses ({tried} {how} inputs){failures}"
@@ -361,14 +447,15 @@ def baselineWarning? (label : String) (o : Outcome) : Option String :=
   | .untestable r =>
     some s!"{label} is not executable, so no broken version is run against it: {r}"
 
-/-- Formats the full `#assay` table and summary lines. -/
+/-- Formats the full `#assay` table and summary lines. With `verbose`, the equivalent and stillborn
+mutants are in the table, the stillborn ones with their errors. -/
 def formatReport (clauseLabels : Array String) (baseline : Array Outcome)
-    (results : Array MutantResult) : String := Id.run do
+    (results : Array MutantResult) (verbose := false) : String := Id.run do
   let mut lines := #["theorems, run on the original functions:"]
   for label in clauseLabels, o in baseline, i in [0:clauseLabels.size] do
     lines := lines.push s!"  T{i + 1} {label}: {formatBaselineNote o}"
   let shown := results.filter fun r =>
-    r.verdict matches .killed | .hole _ _ | .inconclusive | .timeout
+    verbose || !(r.verdict matches .equivalent | .stillborn)
   let width := shown.foldl (fun w r => max w r.mutant.label.length) 6
   lines := lines.push ""
   let colWidth := max 3 (s!"T{clauseLabels.size}").length
@@ -377,28 +464,64 @@ def formatReport (clauseLabels : Array String) (baseline : Array Outcome)
     "  verdict"
   lines := lines.push header
   for r in shown do
-    let cells := " ".intercalate (r.cells.toList.map fun c => pad c.symbol colWidth)
+    let symbols := if r.cells.isEmpty then clauseLabels.toList.map fun _ => "" else r.cells.toList.map Cell.symbol
+    let cells := " ".intercalate (symbols.map (pad · colWidth))
     let v := match r.verdict with
       | .killed => "killed"
       | .hole _ _ => "HOLE"
       | .inconclusive => "untested"
       | .timeout => "timeout"
-      | _ => ""
+      | .unwired => "unwired"
+      | .error => "error"
+      | .equivalent => "equivalent"
+      | .stillborn => s!"stillborn: {oneLine r.reason}"
     lines := lines.push s!"{pad r.mutant.label width}  {cells}  {v}"
-  let count (p : Verdict' → Bool) := (results.filter fun r => p r.verdict).size
+  let count (p : MutantVerdict → Bool) := (results.filter fun r => p r.verdict).size
   let holes := results.filter fun r => r.verdict matches .hole _ _
   lines := lines.push ""
-  lines := lines.push s!"{results.size} mutants: {count (fun v => v matches .killed)} killed, {holes.size} holes, {count (fun v => v matches .inconclusive)} untested, {count (fun v => v matches .equivalent)} equivalent, {count (fun v => v matches .timeout)} timed out, {count (fun v => v matches .stillborn)} stillborn"
+  lines := lines.push s!"{results.size} mutants: {count (fun v => v matches .killed)} killed, {holes.size} holes, {count (fun v => v matches .inconclusive)} untested, {count (fun v => v matches .equivalent)} equivalent, {count (fun v => v matches .timeout)} timed out, {count (fun v => v matches .stillborn)} stillborn, {count (fun v => v matches .unwired)} unwired, {count (fun v => v matches .error)} errors"
   return "\n".intercalate lines.toList
 
-/-- Collects all non-hole diagnostic warnings for an `#assay` run. -/
+/-- The warnings about the mutants of `f` that no theorem had a full chance to kill. -/
+def mutantWarnings (f : Name) (results : Array MutantResult) (warnOnUntested : Bool) :
+    Array String := Id.run do
+  let of (p : MutantVerdict → Bool) := results.filter fun r => r.mutant.fn == f && p r.verdict
+  let versions (rs : Array MutantResult) (one many : String) :=
+    let fn := s!"of `{f.eraseMacroScopes}`"
+    if rs.size == 1 then s!"1 broken version {fn} {one}" else s!"{rs.size} broken versions {fn} {many}"
+  let mut warnings := #[]
+  let unwired := of (· matches .unwired)
+  if let some r := unwired[0]? then
+    warnings := warnings.push
+      s!"{versions unwired "was" "were"} not run, because the copies still use original definitions: {r.reason}"
+  let errors := of (· matches .error)
+  if let some r := errors[0]? then
+    warnings := warnings.push
+      s!"{versions errors "was" "were"} not run to the end, because of an error: `{r.mutant.label}`: {oneLine r.reason}"
+  let timeouts := of (· matches .timeout)
+  if !timeouts.isEmpty then
+    warnings := warnings.push
+      s!"{versions timeouts "timed" "timed"} out; the theorems are not shown to rule them out"
+  let untested := of (· matches .inconclusive)
+  if warnOnUntested && !untested.isEmpty then
+    warnings := warnings.push
+      s!"{versions untested "is" "are"} untested; the theorems are not shown to rule them out"
+  return warnings
+
+/-- Collects all non-hole diagnostic warnings for an `#assay` run. `copyErrors` has the functions
+whose unmodified copy does not elaborate, with the first error of each. -/
 def collectWarnings (fns : Array Name) (clauseLabels : Array String) (baseline : Array Outcome)
-    (results : Array MutantResult) : Array String := Id.run do
+    (results : Array MutantResult) (warnOnUntested := false)
+    (copyErrors : Array (Name × String) := #[]) : Array String := Id.run do
   let mut warnings := #[]
   for label in clauseLabels, o in baseline do
     if let some w := baselineWarning? label o then
       warnings := warnings.push w
+  for (f, err) in copyErrors do
+    warnings := warnings.push
+      s!"the unmodified copy of `{f.eraseMacroScopes}` does not elaborate, so the broken versions that edit its body are stillborn: {oneLine err}"
   for f in fns do
+    warnings := warnings ++ mutantWarnings f results warnOnUntested
     if !results.any fun r => r.mutant.fn == f && r.verdict matches .killed then
       warnings := warnings.push
         s!"no broken version of `{f.eraseMacroScopes}` was killed; the theorems are not shown to constrain it"
@@ -422,7 +545,8 @@ def holeMessages (results : Array MutantResult) : Array String :=
     | _ => none
 
 /-- Runs every mutant of the functions against the theorems about them (`named`, or else the
-theorems in the functions' modules that mention them) and reports the result. -/
+theorems in the functions' modules that mention them) and reports the result. A hole is reported where
+the mutant changes the source when that is in the current file, and at `ref` otherwise. -/
 def assay (fns : Array Name) (named : Option (Array Name)) (ref : Syntax) : CommandElabM Unit := do
   let opts ← getOptions
   let minSatisfied := assay.minSatisfied.get opts
@@ -458,6 +582,7 @@ def assay (fns : Array Name) (named : Option (Array Name)) (ref : Syntax) : Comm
     counts := counts.push count
     baseline := baseline.push (← if count == samples then pure first else runClause c.statement count ((← IO.monoMsNow) + timeout))
   let mut results := #[]
+  let mut copyErrors := #[]
   for f in fns do
     let chain ← liftCoreM <| chainTo roots statements f
     let mut files : Std.HashMap Name SourceFile := {}
@@ -487,10 +612,21 @@ def assay (fns : Array Name) (named : Option (Array Name)) (ref : Syntax) : Comm
     let fLabel := fnLabel fns f
     let mutants := reps.map (fun (l, v) => { fn := f, label := s!"{fLabel} := {l}", change := .replace v : Mutant })
       ++ (editMutants src f (← declarationOf src cmd f)).map fun m => { m with label := s!"{fLabel}: {m.label}" }
+    let unmodified : Mutant := { fn := f, label := "", change := .edits #[] }
+    let copyError? ← withoutModifyingEnv <| tryCatch (elabMutant unmodified renamed sources) fun e => do
+      if e.isInterrupt then throw e
+      return some (← e.toMessageData.toString)
+    if let some err := copyError? then
+      copyErrors := copyErrors.push (f, err)
     for m in mutants do
       let r : MutantResult ← withoutModifyingEnv <| tryCatch (do
-        if !(← elabMutant m renamed sources) then
-          return { mutant := m, verdict := .stillborn, cells := #[] }
+        if let some err ← elabMutant m renamed sources then
+          return { mutant := m, verdict := .stillborn, cells := #[], reason := err }
+        let replaced := if m.change matches .replace _ then some f else none
+        if let some (g, original) := (unwiredUses (← getEnv) renamed replaced)[0]? then
+          return {
+            mutant := m, verdict := .unwired, cells := #[]
+            reason := s!"the copy of `{privateToUserName g}` uses `{privateToUserName original}`" }
         let deadline := (← IO.monoMsNow) + timeout
         let same ← runClause (← liftTermElabM <| sameOutput f) samples deadline (onlyAll := true)
         if let .ran s := same then
@@ -525,14 +661,16 @@ def assay (fns : Array Name) (named : Option (Array Name)) (ref : Syntax) : Comm
         return { mutant := m, verdict := verdictAfterCompare differs timedOut compared, cells })
         fun e => do
           if e.isInterrupt then throw e
-          return { mutant := m, verdict := .stillborn, cells := #[] }
-      results := results.push r
+          return { mutant := m, verdict := .error, cells := #[], reason := ← e.toMessageData.toString }
+      results := results.push { r with ref? := ← mutantRef? m }
   let clauseLabels := clauses.map Clause.label
-  logInfoAt ref (MessageData.ofFormat (Std.Format.text (formatReport clauseLabels baseline results)))
-  for w in collectWarnings fns clauseLabels baseline results do
+  logInfoAt ref (MessageData.ofFormat (Std.Format.text (formatReport clauseLabels baseline results (assay.verbose.get opts))))
+  for w in collectWarnings fns clauseLabels baseline results (assay.warnOnUntested.get opts) copyErrors do
     logWarningAt ref m!"{w}"
-  for msg in holeMessages results do
-    if assay.failOnHole.get opts then logErrorAt ref m!"{msg}" else logWarningAt ref m!"{msg}"
+  for r in results do
+    for msg in holeMessages #[r] do
+      let ref := r.ref?.getD ref
+      if assay.failOnHole.get opts then logErrorAt ref m!"{msg}" else logWarningAt ref m!"{msg}"
 
 /-- Human-readable kind of a constant for `#assay` argument diagnostics. -/
 def constKindLabel : ConstantInfo → String
@@ -573,6 +711,6 @@ def elabLeanassay : CommandElab := fun stx => withLogging do
     return thm
   let fns ← stx[1].getArgs.mapM resolveFn
   let named ← if stx[2].isNone then pure none else some <$> stx[2][1].getArgs.mapM resolveThm
-  assay fns named stx
+  withBoundaryGenerators <| assay fns named stx
 
 end Leanassay

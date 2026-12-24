@@ -206,6 +206,30 @@ def recursiveArbitrary (ty : Name) : TermElabM (Option (Array Syntax)) := do
   if (← getEnv).contains (ty ++ `assayArbitrary) then return some #[instCmd]
   return some #[← `(mutual $defs:command* end), instCmd]
 
+/-- plausible's instances and the generators that `#assay` uses in their place, which also draw the
+values at the boundaries of each type. -/
+def boundaryGenerators : Array (Name × Name) := #[
+  (``Plausible.Char.arbitraryDefaultInstance, ``Leanassay.charArbitrary),
+  (``Plausible.UInt8.Arbitrary, ``Leanassay.uint8Arbitrary),
+  (``Plausible.UInt16.Arbitrary, ``Leanassay.uint16Arbitrary),
+  (``Plausible.UInt32.Arbitrary, ``Leanassay.uint32Arbitrary),
+  (``Plausible.UInt64.Arbitrary, ``Leanassay.uint64Arbitrary),
+  (``Plausible.BitVec.Arbitrary, ``Leanassay.bitVecArbitrary)
+]
+
+/-- Runs `x` with `boundaryGenerators` in place of plausible's instances. They have a priority below
+the default one, so an instance declared by the user at the default priority wins, in whichever
+order the modules are imported. The exchange ends with `x`; the instances `x` declares stay. -/
+def withBoundaryGenerators {α : Type} (x : CommandElabM α) : CommandElabM α := do
+  pushScope
+  try
+    for (old, new) in boundaryGenerators do
+      modifyEnv fun env => instanceExtension.modifyState env (·.eraseCore old)
+      liftTermElabM <| addInstance new .local (eval_prio mid)
+    x
+  finally
+    popScope
+
 open TSyntax.Compat in
 /-- Gives a type that lacks them `Repr`, `DecidableEq`, `Arbitrary` and `Shrinkable`: the deriving
 handler's instance where one applies, and for the `Arbitrary` of a recursive type the generator of

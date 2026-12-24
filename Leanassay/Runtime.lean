@@ -43,7 +43,8 @@ structure Summary where
   counterexample : Option (List String) := none
   /-- Whether every value of the input types was tried. -/
   exhaustive : Bool := false
-  /-- Whether the run stopped at its deadline before trying every input. -/
+  /-- Whether the run was stopped at its deadline. Such a summary carries no counts, because how far
+  a run gets depends on the machine. -/
   timedOut : Bool := false
   deriving Repr, BEq, Inhabited
 
@@ -62,18 +63,36 @@ def Summary.add (s : Summary) (v : Verdict) (shown : Thunk (List String)) : Summ
   | .held => { s with held := s.held + 1 }
   | .broke => if s.counterexample.isSome then s else { s with counterexample := some shown.get }
 
+/-- The summary of a run stopped at its deadline. -/
+def Summary.stopped : Summary := { timedOut := true }
+
+/-- Computes `run ()` on a thread of its own and waits for it until the monotonic clock passes
+`deadline` (milliseconds). A run that is still going then is abandoned, even in the middle of one
+input: its thread goes on until its input ends, or until the process exits. `run` takes `Unit` so
+that nothing in it is computed on the calling thread. -/
+def isolated (deadline : Nat) (run : Unit → IO Summary) : IO Summary := do
+  if (← IO.monoMsNow) ≥ deadline then return .stopped
+  let task ← IO.mapTask run (.pure ()) (prio := .dedicated)
+  let mut pause : UInt32 := 1
+  while !(← IO.hasFinished task) do
+    if (← IO.monoMsNow) ≥ deadline then return .stopped
+    IO.sleep pause
+    pause := min 10 (pause + 1)
+  IO.ofExcept task.get
+
 /-- Runs every input of a finite enumeration, stopping at the first counterexample or when the
 monotonic clock passes `deadline` (milliseconds). -/
 def runAll (inputs : List (Unit → Verdict × Thunk (List String))) (deadline : Nat) : IO Summary := do
   let mut s : Summary := { exhaustive := true }
   for input in inputs do
-    if (← IO.monoMsNow) ≥ deadline then return { s with exhaustive := false, timedOut := true }
+    if (← IO.monoMsNow) ≥ deadline then return .stopped
     let (v, shown) := input ()
     s := s.add v shown
     if s.counterexample.isSome then return s
   return s
 
-/-- Runs `count` random inputs from `gen` with a fixed `seed`, growing the size from 0 to `maxSize`,
+/-- Runs `count` random inputs from `gen` with a fixed `seed`, growing the size from 0 towards
+`maxSize` (input `i` has size `i * maxSize / count`, so every size is below a positive `maxSize`),
 and stops at the first counterexample or when the monotonic clock passes `deadline`
 (milliseconds). -/
 def runRandom (gen : Gen (Verdict × Thunk (List String))) (count maxSize seed deadline : Nat) :
@@ -81,7 +100,7 @@ def runRandom (gen : Gen (Verdict × Thunk (List String))) (count maxSize seed d
   let mut stdGen := mkStdGen seed
   let mut s : Summary := {}
   for i in [0:count] do
-    if (← IO.monoMsNow) ≥ deadline then return { s with timedOut := true }
+    if (← IO.monoMsNow) ≥ deadline then return .stopped
     let size := i * maxSize / (max count 1)
     match ReaderT.run (StateT.run gen (ULift.up stdGen)) ⟨size⟩ with
     | Except.ok ((v, shown), g) =>

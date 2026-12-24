@@ -10,13 +10,12 @@ mutant                                  T1   verdict
 clampU8 := fun _ => default             ·    HOLE
 clampU8 := fun _ => zero                ·    HOLE
 clampU8: 4:17: swap the branches of if  ·    HOLE
-clampU8: 4:8: swap the operands of <    ·    HOLE
 clampU8: 4:8: < ↦ >                     ·    HOLE
 clampU8: 4:17: 0 ↦ 1                    ·    HOLE
 clampU8: 4:40: swap the branches of if  ·    HOLE
 clampU8: 4:29: > ↦ <                    ·    HOLE
 
-15 mutants: 0 killed, 8 holes, 0 untested, 7 equivalent, 0 timed out, 0 stillborn
+14 mutants: 0 killed, 7 holes, 0 untested, 7 equivalent, 0 timed out, 0 stillborn, 0 unwired, 0 errors
 ---
 warning: no broken version of `Forms.clampU8` was killed; the theorems are not shown to constrain it
 ---
@@ -25,8 +24,6 @@ error: hole: `clampU8 := fun _ => default` satisfies every theorem but changes t
 error: hole: `clampU8 := fun _ => zero` satisfies every theorem but changes the output on an input that satisfies the hypotheses of clampInRange_proven: n := 1
 ---
 error: hole: `clampU8: 4:17: swap the branches of if` satisfies every theorem but changes the output on an input that satisfies the hypotheses of clampInRange_proven: n := 1
----
-error: hole: `clampU8: 4:8: swap the operands of <` satisfies every theorem but changes the output on an input that satisfies the hypotheses of clampInRange_proven: n := 1
 ---
 error: hole: `clampU8: 4:8: < ↦ >` satisfies every theorem but changes the output on an input that satisfies the hypotheses of clampInRange_proven: n := 1
 ---

@@ -18,12 +18,11 @@ indexOf: 7:67: 1 ↦ 2                     ·   -   -    HOLE
 indexOf: 7:67: 1 ↦ 0                     ·   -   -    HOLE
 toNatOk := fun _ => default              -   ✗   ✗    killed
 toNatOk: 23:17: swap the branches of if  -   ✗   ✗    killed
-toNatOk: 23:8: swap the operands of <    -   ✗   ✗    killed
 toNatOk: 23:8: < ↦ ≤                     -   ✗   ✗    killed
 toNatOk: 23:8: < ↦ >                     -   ✗   ✗    killed
 toNatOk: 23:10: 0 ↦ 1                    -   ✗   ✗    killed
 
-16 mutants: 10 killed, 4 holes, 0 untested, 0 equivalent, 0 timed out, 2 stillborn
+15 mutants: 9 killed, 4 holes, 0 untested, 0 equivalent, 0 timed out, 2 stillborn, 0 unwired, 0 errors
 ---
 warning: hole: `indexOf: 7:36: 0 ↦ 1` satisfies every theorem but changes the output on an input that satisfies the hypotheses of indexFound_proven: x := -1, xs := [-1]
 ---

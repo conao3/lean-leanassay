@@ -23,7 +23,7 @@ ticket: 4:54: 2 ↦ 1                    ✗   ·   ·    killed
 ticket: 4:65: 3 ↦ 4                    ·   ·   ·    HOLE
 ticket: 4:65: 3 ↦ 2                    ·   ·   ·    HOLE
 
-14 mutants: 12 killed, 2 holes, 0 untested, 0 equivalent, 0 timed out, 0 stillborn
+14 mutants: 12 killed, 2 holes, 0 untested, 0 equivalent, 0 timed out, 0 stillborn, 0 unwired, 0 errors
 ---
 warning: hole: `ticket: 4:65: 3 ↦ 4` satisfies every theorem but changes the output on an input that satisfies the hypotheses of ticket_ne_error_false: n := 2
 ---

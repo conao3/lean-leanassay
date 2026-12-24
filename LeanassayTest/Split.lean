@@ -10,13 +10,12 @@ cap := fun _ => default             ·    HOLE
 cap := fun _ => zero                ·    HOLE
 cap := fun x => x                   ✗    killed
 cap: 4:18: swap the branches of if  ✗    killed
-cap: 4:8: swap the operands of <    ✗    killed
 cap: 4:8: < ↦ >                     ✗    killed
 cap: 4:10: 10 ↦ 9                   ·    HOLE
 cap: 4:25: 10 ↦ 11                  ✗    killed
 cap: 4:25: 10 ↦ 9                   ·    HOLE
 
-11 mutants: 5 killed, 4 holes, 0 untested, 2 equivalent, 0 timed out, 0 stillborn
+10 mutants: 4 killed, 4 holes, 0 untested, 2 equivalent, 0 timed out, 0 stillborn, 0 unwired, 0 errors
 ---
 warning: hole: `cap := fun _ => default` satisfies every theorem but changes the output on an input that satisfies the hypotheses of addTwiceBounded_proven: a := 1, b := 1
 ---

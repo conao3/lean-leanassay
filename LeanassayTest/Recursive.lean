@@ -34,7 +34,7 @@ mirror := fun _ => leaf                                                         
 mirror := fun x => x                                                                     -   -   -   -   ·    HOLE
 mirror: 69:31: | .node left value right => .node right.mirror value left.mirror ↦ .leaf  -   -   -   -   ✗    killed
 
-27 mutants: 15 killed, 4 holes, 4 untested, 0 equivalent, 0 timed out, 4 stillborn
+27 mutants: 15 killed, 4 holes, 4 untested, 0 equivalent, 0 timed out, 4 stillborn, 0 unwired, 0 errors
 ---
 warning: hole: `columnsOf: 14:11: 0 ↦ 1` satisfies every theorem but changes the output on an input that satisfies the hypotheses of columns_relation: table := "", node := Forms.Recursive.Node.column "", rest := []
 ---

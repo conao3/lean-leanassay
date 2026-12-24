@@ -5,10 +5,10 @@ theorems about them.
 
 ## Layout
 
-- `Leanassay/Runtime.lean`: the values a check returns, the `Leanassay.assumed` hypothesis axiom, and the loops that run a check (random or exhaustive).
-- `Leanassay/Sample.lean`: low-priority `DecidableEq (Except ε α)`, generators for `Char` and fixed-width unsigned types, instances for `Fin n`, and generator components for recursive types.
+- `Leanassay/Runtime.lean`: the values a check returns, the `Leanassay.assumed` hypothesis axiom, the loops that run a check (random or exhaustive), and the thread that isolates a run from its caller.
+- `Leanassay/Sample.lean`: low-priority `DecidableEq (Except ε α)`, boundary generators for `Char` and fixed-width unsigned types (definitions, not instances), instances for `Fin n`, and generator components for recursive types.
 - `Leanassay/Check.lean`: a theorem as clauses, and a clause as a generated, evaluated check.
-- `Leanassay/Collect.lean`: the theorems about the audited functions, and the instances their types need.
+- `Leanassay/Collect.lean`: the theorems about the audited functions, the instances their types need, and the exchange of plausible's instances for the boundary generators.
 - `Leanassay/Source.lean`: the source of a declaration, and elaborating an edited copy under a new name.
 - `Leanassay/Mutant.lean`: the ways a function is broken.
 - `Leanassay/Command.lean`: `#assay` and its report.
@@ -21,7 +21,9 @@ theorems about them.
 ## Conventions
 
 - Lean 4.35.0 (`lean-toolchain`), plausible `v4.35.0`.
-- A run must be reproducible: the seed is fixed and the report does not depend on timing.
+- A run must be reproducible: the seed is fixed, the number of inputs is fixed by the options, and the
+  report does not depend on timing. `assay.timeout` only stops runs that don't terminate, and a run it
+  stops reports no counts.
 - When the report changes on purpose, rewrite the expected outputs with
   `nix develop -c scripts/update-expected.sh` and read the diff.
 

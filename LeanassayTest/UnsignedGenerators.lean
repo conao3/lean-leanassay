@@ -2,6 +2,9 @@ import Leanassay
 
 open Plausible
 
+attribute [local instance] Leanassay.uint8Arbitrary Leanassay.uint16Arbitrary
+  Leanassay.uint32Arbitrary Leanassay.uint64Arbitrary Leanassay.bitVecArbitrary
+
 private def draws [SampleableExt α] (toNat : α → Nat) : List Nat := Id.run do
   let mut rng := mkStdGen 0
   let mut values := []

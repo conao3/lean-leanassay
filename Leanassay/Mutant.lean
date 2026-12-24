@@ -99,8 +99,9 @@ def identSwaps : List (String × String) := [
   ("succ", "pred"), ("pred", "succ"), ("all", "any"), ("any", "all"),
   ("head", "getLast"), ("getLast", "head"), ("takeWhile", "dropWhile"), ("dropWhile", "takeWhile")]
 
-/-- Operators whose operands are swapped. -/
-def operandSwaps : List String := ["++", "-", "/", "%", "<", "≤", "^"]
+/-- Operators whose operands are swapped. Comparisons are not among them: `a > b` is `b < a`, so
+`swaps` already covers them. -/
+def operandSwaps : List String := ["++", "-", "/", "%", "^"]
 
 /-- The part of a declaration after its signature. -/
 partial def bodyOf (cmd : Syntax) : Option Syntax :=

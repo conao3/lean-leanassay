@@ -17,7 +17,7 @@ encode: 3:37: + ↦ -         ·   ✗   ?    killed
 encode: 3:39: 1 ↦ 2         ✗   ·   ?    killed
 encode: 3:39: 1 ↦ 0         ✗   ✗   ?    killed
 
-8 mutants: 8 killed, 0 holes, 0 untested, 0 equivalent, 0 timed out, 0 stillborn
+8 mutants: 8 killed, 0 holes, 0 untested, 0 equivalent, 0 timed out, 0 stillborn, 0 unwired, 0 errors
 ---
 warning: encode_lossless is not executable, so no broken version is run against it: `∃ decode, decode (Forms.Untestable.encode x) = x` is not decidable
 -/

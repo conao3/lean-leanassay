@@ -18,7 +18,7 @@ lastOf := fun _ _ => default        -   -   ✗    killed
 lastOf := fun _ _ => zero           -   -   ✗    killed
 lastOf: 46:3: xs.getLast ↦ xs.head  -   -   ·    HOLE
 
-12 mutants: 8 killed, 1 holes, 0 untested, 2 equivalent, 0 timed out, 1 stillborn
+12 mutants: 8 killed, 1 holes, 0 untested, 2 equivalent, 0 timed out, 1 stillborn, 0 unwired, 0 errors
 ---
 warning: hole: `lastOf: 46:3: xs.getLast ↦ xs.head` satisfies every theorem but changes the output on an input that satisfies the hypotheses of lastOf_spec_satisfied: xs := [0, 2]
 -/

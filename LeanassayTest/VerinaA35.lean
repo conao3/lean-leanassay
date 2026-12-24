@@ -19,7 +19,7 @@ majorityElement: 18:52: / ↦ *                   ✗   ✗    killed
 majorityElement: 18:54: 2 ↦ 1                   ✗   ✗    killed
 majorityElement: 19:22: | some (k, _) => k ↦ 0  ✗   ✗    killed
 
-14 mutants: 11 killed, 0 holes, 0 untested, 2 equivalent, 0 timed out, 1 stillborn
+14 mutants: 11 killed, 0 holes, 0 untested, 2 equivalent, 0 timed out, 1 stillborn, 0 unwired, 0 errors
 -/
 #guard_msgs in
 #assay Verina.majorityElement
