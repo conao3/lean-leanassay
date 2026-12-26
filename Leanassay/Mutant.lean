@@ -113,10 +113,13 @@ partial def bodyOf (cmd : Syntax) : Option Syntax :=
 def oneLine (s : String) : String :=
   " ".intercalate (s.splitOn "\n" |>.map (fun l => l.trimAscii.toString) |>.filter (· ≠ ""))
 
+private def formatPos (fm : FileMap) (p : String.Pos.Raw) : String :=
+  let pos := fm.toPosition p
+  s!"{pos.line}:{pos.column + 1}"
+
 /-- The line and column of a position in the source text, as `line:column` from 1. -/
 def posOf (src : SourceFile) (p : String.Pos.Raw) : String :=
-  let pos := (FileMap.ofString src.text).toPosition p
-  s!"{pos.line}:{pos.column + 1}"
+  formatPos (FileMap.ofString src.text) p
 
 /-- A one-line form of a piece of source text, cut at 40 characters. -/
 def short (s : String) : String :=
@@ -136,8 +139,8 @@ partial def isWildcard (pat : Syntax) : Bool :=
     pat.isOfKind ``Parser.Term.hole ||
       (pat.isIdent && pat.getId.isAtomic && !pat.getId.toString.isEmpty && pat.getId.toString.front.isLower)
 
-/-- Mutants from the arms of one `match` (or of a definition by pattern matching). -/
-def armMutants (src : SourceFile) (fn : Name) (alts : Array Syntax) : Array Mutant := Id.run do
+private def armMutantsWithMap (src : SourceFile) (fm : FileMap) (fn : Name)
+    (alts : Array Syntax) : Array Mutant := Id.run do
   let arms := alts.filterMap fun alt =>
     let pats := alt[1].getArgs
     if pats.size != 1 then none
@@ -154,7 +157,7 @@ def armMutants (src : SourceFile) (fn : Name) (alts : Array Syntax) : Array Muta
         let patText := ", ".intercalate (pats.toList.map (textOf src))
         out := out.push {
           fn, change := .edits #[e]
-          label := s!"{posOf src (rhs.getPos?.getD 0)}: | {short patText} => {short mine} ↦ {short other}" }
+          label := s!"{formatPos fm (rhs.getPos?.getD 0)}: | {short patText} => {short mine} ↦ {short other}" }
   let some catchAll := arms.findIdx? (fun (_, pats, _) => pats.all isWildcard) | return out
   if arms.isEmpty then return out
   let width := arms[0]!.2.1.size
@@ -170,7 +173,7 @@ def armMutants (src : SourceFile) (fn : Name) (alts : Array Syntax) : Array Muta
   let (alt, _, rhs) := arms[catchAll]!
   let catchRhs := textOf src rhs
   let some at_ := alt.getPos? | return out
-  let indent := "".pushn ' ' ((FileMap.ofString src.text).toPosition at_).column
+  let indent := "".pushn ' ' (fm.toPosition at_).column
   for combo in combos do
     if combo.size != width || existing.contains combo then continue
     let mut tried : Array String := #[catchRhs]
@@ -180,22 +183,26 @@ def armMutants (src : SourceFile) (fn : Name) (alts : Array Syntax) : Array Muta
       let arm := s!"| {", ".intercalate combo.toList} => {r}\n{indent}"
       out := out.push {
         fn, change := .edits #[{ start := at_, stop := at_, replacement := arm }]
-        label := s!"{posOf src at_}: add | {", ".intercalate combo.toList} => {short r}" }
+        label := s!"{formatPos fm at_}: add | {", ".intercalate combo.toList} => {short r}" }
   return out
+
+/-- Mutants from the arms of one `match` (or of a definition by pattern matching). -/
+def armMutants (src : SourceFile) (fn : Name) (alts : Array Syntax) : Array Mutant :=
+  armMutantsWithMap src (FileMap.ofString src.text) fn alts
 
 /-- Mutants from editing the body of `fn`'s command. -/
 partial def editMutants (src : SourceFile) (fn : Name) (cmd : Syntax) : Array Mutant := Id.run do
   let some body := bodyOf cmd | return #[]
-  go body #[]
+  go (FileMap.ofString src.text) body #[]
 where
-  go (stx : Syntax) (acc : Array Mutant) : Array Mutant := Id.run do
+  go (fm : FileMap) (stx : Syntax) (acc : Array Mutant) : Array Mutant := Id.run do
     let mut acc := acc
     match stx with
     | .atom _ val =>
       if let some (_, tos) := swaps.find? (·.1 == val) then
         for t in tos do
           if let some e := replaceNode stx t then
-            acc := acc.push { fn, change := .edits #[e], label := s!"{posOf src e.start}: {val} ↦ {t}" }
+            acc := acc.push { fn, change := .edits #[e], label := s!"{formatPos fm e.start}: {val} ↦ {t}" }
       return acc
     | .ident _ raw val _ =>
       if let .str _ s := val then
@@ -203,30 +210,30 @@ where
           let rawS := raw.toString
           let new := (rawS.dropEnd s.length).toString ++ t
           if let some e := replaceNode stx new then
-            acc := acc.push { fn, change := .edits #[e], label := s!"{posOf src e.start}: {rawS} ↦ {new}" }
+            acc := acc.push { fn, change := .edits #[e], label := s!"{formatPos fm e.start}: {rawS} ↦ {new}" }
       return acc
     | .node _ kind args =>
       if kind == `«term-_» || (!args.isEmpty && args[0]!.isAtom && args[0]!.getAtomVal == "-") then
-        return (args.extract 1 args.size).foldl (fun acc a => go a acc) acc
+        return (args.extract 1 args.size).foldl (fun acc a => go fm a acc) acc
       if args.size == 3 && args[1]!.isAtom && operandSwaps.contains args[1]!.getAtomVal then
         let l := args[0]!
         let r := args[2]!
         if let (some el, some er) := (replaceNode l (textOf src r), replaceNode r (textOf src l)) then
-          acc := acc.push { fn, change := .edits #[el, er], label := s!"{posOf src (args[1]!.getPos?.getD el.start)}: swap the operands of {args[1]!.getAtomVal}" }
+          acc := acc.push { fn, change := .edits #[el, er], label := s!"{formatPos fm (args[1]!.getPos?.getD el.start)}: swap the operands of {args[1]!.getAtomVal}" }
       if let some n := stx.isNatLit? then
-        let line := posOf src (stx.getPos?.getD 0)
+        let line := formatPos fm (stx.getPos?.getD 0)
         for m in (if n == 0 then [1] else [n + 1, n - 1]) do
           if let some e := replaceNode stx (toString m) then
             acc := acc.push { fn, change := .edits #[e], label := s!"{line}: {textOf src stx} ↦ {m}" }
         return acc
       if kind == ``Parser.Term.matchAlts then
-        acc := acc ++ armMutants src fn stx[0].getArgs
+        acc := acc ++ armMutantsWithMap src fm fn stx[0].getArgs
       if kind == ``termIfThenElse then
         let t := stx[3]
         let f := stx[5]
         if let (some et, some ef) := (replaceNode t (textOf src f), replaceNode f (textOf src t)) then
-          acc := acc.push { fn, change := .edits #[et, ef], label := s!"{posOf src et.start}: swap the branches of if" }
-      return args.foldl (fun acc a => go a acc) acc
+          acc := acc.push { fn, change := .edits #[et, ef], label := s!"{formatPos fm et.start}: swap the branches of if" }
+      return args.foldl (fun acc a => go fm a acc) acc
     | _ => return acc
 
 end Leanassay

@@ -83,6 +83,12 @@ warning: hole: `scale: 19:7: 2 ↦ 1` satisfies every theorem but changes the ou
   unless done == { held := 3 } do throw (IO.userError s!"unexpected summary {repr done}")
   let failed ← (Leanassay.isolated (start + 30000) fun _ => throw (IO.userError "boom")).toBaseIO
   unless failed matches .error _ do throw (IO.userError "expected the error of the run")
+  -- A finite result at the deadline must not slip through between polls.
+  let deadline := (← IO.monoMsNow) + 17
+  let late ← Leanassay.isolated deadline fun _ => do
+    while (← IO.monoMsNow) < deadline do IO.sleep 1
+    return { held := 1, exhaustive := true }
+  unless late == .stopped do throw (IO.userError s!"unexpected late summary {repr late}")
   let begun ← IO.monoMsNow
   let stopped ← Leanassay.isolated (begun + 100) fun _ => return { held := spin 1 }
   unless stopped == .stopped do throw (IO.userError s!"unexpected summary {repr stopped}")
