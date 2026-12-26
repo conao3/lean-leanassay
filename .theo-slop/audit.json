@@ -1,0 +1,63 @@
+{
+  "base": "d6810894c400844efeb04a411a700bb3f5b3a17c",
+  "stage": 1,
+  "findings": [
+    {
+      "id": "A1",
+      "kind": "bug",
+      "severity": "high",
+      "path": "Leanassay/Runtime.lean",
+      "start": 76,
+      "end": 81,
+      "title": "Late completion can contribute counts",
+      "evidence": "The polling loop tests hasFinished before checking the clock. A task that finishes after the deadline during the polling pause bypasses the timeout return. The probe returned 30 held results out of 30 runs where the worker waited past the deadline.",
+      "verification": "Expect zero. Record completion time inside the worker and reject late summaries even if the next poll sees completion.",
+      "probe": "import Leanassay\n#eval (do\n  let mut hits := 0\n  for _ in [0:30] do\n    let d := (← IO.monoMsNow) + 13\n    let s ← Leanassay.isolated d fun _ => do\n      while (← IO.monoMsNow) < d + 1 do pure ()\n      return {held := 1}\n    hits := hits + s.held\n  return hits : IO Nat)\n"
+    },
+    {
+      "id": "A2",
+      "kind": "bug",
+      "severity": "medium",
+      "path": "Leanassay/Source.lean",
+      "start": 110,
+      "end": 130,
+      "title": "Root-qualified declaration rejected as stale",
+      "evidence": "The parsed identifier includes _root_ while the environment name Foo.double omits it. The suffix test rejects the command even in the file currently being elaborated. The probe failed at line 6 with the stale .olean diagnostic.",
+      "verification": "Normalize explicit root qualification before matching and computing the namespace. Expect the same assay as for a definition of Foo.double at top level.",
+      "probe": "import Leanassay\nnamespace Outer\ndef _root_.Foo.double (n : Nat) := n + n\nend Outer\ntheorem Foo.spec (n : Nat) : Foo.double n = n + n := rfl\n#assay Foo.double\n"
+    },
+    {
+      "id": "A3",
+      "kind": "redundant_code",
+      "severity": "low",
+      "path": "Leanassay/Mutant.lean",
+      "start": 158,
+      "end": 159,
+      "title": "Empty arms already returned",
+      "evidence": "Successful findIdx? requires at least one arm. Empty input returns out through the preceding pattern failure.",
+      "verification": "Check empty and singleton arrays. The second early exit cannot fire."
+    },
+    {
+      "id": "A4",
+      "kind": "redundant_code",
+      "severity": "low",
+      "path": "Leanassay/Mutant.lean",
+      "start": 162,
+      "end": 175,
+      "title": "Combination width check is redundant",
+      "evidence": "columns has exactly width elements. Starting from the empty tuple, each fold step appends one pattern to every emitted tuple. An empty column leaves no tuples to test.",
+      "verification": "By induction every emitted tuple has size width, including width zero. Preserve the existing.contains check."
+    },
+    {
+      "id": "A5",
+      "kind": "test_gap",
+      "severity": "low",
+      "path": "LeanassayTest/Unit.lean",
+      "start": 58,
+      "end": 63,
+      "title": "Multibyte test never checks a multibyte column",
+      "evidence": "Both assertions target column 1. A column computed from the byte offset since the preceding newline also passes both. Line mapping is still covered.",
+      "verification": "Keep the line checks and assert the position immediately after the emoji before the closing quote. Expect 1:13 for twelve preceding characters, versus 1:18 for byte counting."
+    }
+  ]
+}

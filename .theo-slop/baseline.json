@@ -1,0 +1,95 @@
+{
+  "base": "d6810894c400844efeb04a411a700bb3f5b3a17c",
+  "lean": "Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)",
+  "command": "lake test",
+  "method": "perf_counter_ns around subprocess, test library outputs moved aside before repeats, library and Examples warm. 4 CPU quota, 16 GiB RAM.",
+  "counts": {
+    "modules": 36,
+    "#guard_msgs": 69,
+    "#guard": 88,
+    "#eval": 6,
+    "example": 3,
+    "#assay": 60,
+    "#assay_witness": 7
+  },
+  "runs": [
+    {
+      "run": 1,
+      "wall_ns": 167874093742,
+      "exit": 0,
+      "oleans": 36,
+      "rebuilt_modules": 36
+    },
+    {
+      "run": 2,
+      "wall_ns": 186388760113,
+      "exit": 0,
+      "oleans": 36,
+      "rebuilt_modules": 36
+    },
+    {
+      "run": 3,
+      "wall_ns": 202948596128,
+      "exit": 0,
+      "oleans": 36,
+      "rebuilt_modules": 36
+    },
+    {
+      "run": 4,
+      "wall_ns": 178390634375,
+      "exit": 0,
+      "oleans": 36,
+      "rebuilt_modules": 36
+    },
+    {
+      "run": 5,
+      "wall_ns": 171121828328,
+      "exit": 0,
+      "oleans": 36,
+      "rebuilt_modules": 36
+    },
+    {
+      "run": 6,
+      "wall_ns": 171493313034,
+      "exit": 0,
+      "oleans": 36,
+      "rebuilt_modules": 36
+    },
+    {
+      "run": 7,
+      "wall_ns": 180433252725,
+      "exit": 0,
+      "oleans": 36,
+      "rebuilt_modules": 36
+    },
+    {
+      "run": 8,
+      "wall_ns": 190085021777,
+      "exit": 0,
+      "oleans": 36,
+      "rebuilt_modules": 36
+    },
+    {
+      "run": 9,
+      "wall_ns": 196292380746,
+      "exit": 0,
+      "oleans": 36,
+      "rebuilt_modules": 36
+    },
+    {
+      "run": 10,
+      "wall_ns": 192804521519,
+      "exit": 0,
+      "oleans": 36,
+      "rebuilt_modules": 36
+    }
+  ],
+  "count_basis": "Top-level line starts per run. Guarded commands overlap with guards. Module count is the suite unit.",
+  "passed_runs": 10,
+  "failed_runs": 0,
+  "observed_flakes": [],
+  "median_wall_s": 183.411006419,
+  "mean_wall_s": 183.7832402487,
+  "min_wall_s": 167.874093742,
+  "max_wall_s": 202.948596128
+}
