@@ -72,7 +72,11 @@ input: its thread goes on until its input ends, or until the process exits. `run
 that nothing in it is computed on the calling thread. -/
 def isolated (deadline : Nat) (run : Unit → IO Summary) : IO Summary := do
   if (← IO.monoMsNow) ≥ deadline then return .stopped
-  let task ← IO.mapTask run (.pure ()) (prio := .dedicated)
+  -- A poll can wake after the deadline even when the worker finished in time.
+  let task ← IO.mapTask (fun _ => do
+    let result ← run ()
+    if (← IO.monoMsNow) ≥ deadline then return Summary.stopped
+    return result) (.pure ()) (prio := .dedicated)
   let mut pause : UInt32 := 1
   while !(← IO.hasFinished task) do
     if (← IO.monoMsNow) ≥ deadline then return .stopped
