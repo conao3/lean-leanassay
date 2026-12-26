@@ -1,0 +1,31 @@
+{
+  "base": "d6810894c400844efeb04a411a700bb3f5b3a17c",
+  "stage": 1,
+  "findings": [
+    {
+      "id": "A1",
+      "kind": "deadline",
+      "severity": "high",
+      "location": "Leanassay/Runtime.lean:73-81",
+      "evidence": "A dedicated worker finishing strictly after the deadline returned held=1 and timedOut=false in 10/10 probes. See audit.md for the reproducer.",
+      "impact": "A late final input can count toward a verdict instead of producing Summary.stopped.",
+      "verify": "Compare worker completion time against deadline, including a control that finishes before deadline but is polled late."
+    },
+    {
+      "id": "A2",
+      "kind": "coverage",
+      "severity": "low",
+      "location": "LeanassayTest/Unit.lean:58-63",
+      "evidence": "Both positions are at column one. Computing column in bytes would still satisfy both guards.",
+      "verify": "Place the cursor immediately after the emoji on line one. Expect 1:13 instead of 1:18."
+    },
+    {
+      "id": "A3",
+      "kind": "unused public helpers",
+      "severity": "low",
+      "location": "Leanassay/Runtime.lean:52 and Leanassay/Command.lean:154",
+      "evidence": "git grep -nwE 'showValue|dependentsOf' -- '*.lean' returns just the definitions. Formatting uses showBinder and collection uses dependentsOfMany.",
+      "verify": "Check downstream consumers before considering deprecation. Retain both in the API snapshot."
+    }
+  ]
+}

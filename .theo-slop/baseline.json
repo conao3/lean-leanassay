@@ -1,0 +1,107 @@
+{
+  "base": "d6810894c400844efeb04a411a700bb3f5b3a17c",
+  "toolchain": "leanprover/lean4:v4.35.0",
+  "threads": 4,
+  "clock": "perf_counter_ns including Lake startup. Leanassay and Examples prebuilt. First pass rebuilds all tests. Passes 2-5 rebuild Unit, Runtime and Timeout with other modules cached. Target and benchmark overlap first pass.",
+  "full": [
+    {
+      "ns": 160951731240,
+      "exit": 0,
+      "built": 36
+    },
+    {
+      "ns": 7951157234,
+      "exit": 0,
+      "built": 3
+    },
+    {
+      "ns": 7944808405,
+      "exit": 0,
+      "built": 3
+    },
+    {
+      "ns": 7649924340,
+      "exit": 0,
+      "built": 3
+    },
+    {
+      "ns": 8151007085,
+      "exit": 0,
+      "built": 3
+    }
+  ],
+  "target": [
+    {
+      "ns": 3112849018,
+      "exit": 0
+    },
+    {
+      "ns": 2279864150,
+      "exit": 0
+    },
+    {
+      "ns": 1497404266,
+      "exit": 0
+    },
+    {
+      "ns": 1165630694,
+      "exit": 0
+    },
+    {
+      "ns": 2736157114,
+      "exit": 0
+    },
+    {
+      "ns": 2402286055,
+      "exit": 0
+    },
+    {
+      "ns": 2063267937,
+      "exit": 0
+    },
+    {
+      "ns": 1131713946,
+      "exit": 0
+    },
+    {
+      "ns": 1096424016,
+      "exit": 0
+    },
+    {
+      "ns": 1157646113,
+      "exit": 0
+    }
+  ],
+  "full_counts": {
+    "modules": 36,
+    "guard": 88,
+    "guard_msgs": 69,
+    "eval": 6,
+    "assay": 60,
+    "assay_witness": 7,
+    "examples": 3,
+    "guard_total": 157
+  },
+  "full_command": "lake test",
+  "limitation": "Seven minute cap precluded five cold runs. Counts describe source commands, including nested commands, not independent cases.",
+  "target_counts": {
+    "modules": 1,
+    "guard": 85,
+    "guard_msgs": 0,
+    "eval": 1,
+    "assay": 0,
+    "assay_witness": 0
+  },
+  "target_command": "lake env lean LeanassayTest/Unit.lean",
+  "target_reason": "Unit exercises posOf, the source position query stressed in 10wh.md",
+  "flakes": {
+    "observed": 0,
+    "scope": "Only Unit, Timeout and Runtime repeated in full target invocations. One observation for other modules cannot establish stability."
+  },
+  "rebuild_method": "Empty test build directories on first invocation. Move only the three corresponding .trace files before passes 2-5.",
+  "warm_control": {
+    "ns": 146162830,
+    "exit": 0,
+    "built": 0
+  }
+}

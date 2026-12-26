@@ -1,0 +1,231 @@
+Leanassay public source declarations at d6810894c400844efeb04a411a700bb3f5b3a17c
+Namespace Leanassay. Includes explicit types, fields, constructors, options and syntax. Generated helpers omitted.
+
+[Leanassay/Check.lean]
+register_option assay.samples : Nat (default 1000)
+register_option assay.seed : Nat (default 0)
+register_option assay.maxSize : Nat (default 30)
+register_option assay.minSatisfied : Nat (default 20)
+register_option assay.maxSamples : Nat (default 30000)
+register_option assay.enumLimit : Nat (default 4096)
+structure Clause where
+  theorem_ : Name
+  index : Nat
+  statement : Expr
+  deriving Inhabited
+def Clause.label (c : Clause) : String
+partial def splitAnd (e : Expr) : MetaM (Array Expr)
+def clausesOf (thm : Name) (stmt : Expr) : MetaM (Array Clause)
+inductive Outcome where
+  | untestable (reason : String)
+  | ran (summary : Summary)
+  deriving Repr, BEq, Inhabited
+def enumValues? (ty : Expr) : MetaM (Option (Array Expr))
+def enumDomain? (ty : Expr) : MetaM (Option Expr)
+partial def conjuncts (e : Expr) : Array Expr
+def mkAnds (ps : Array Expr) : Expr
+def casesBool (e : Expr) (k : Nat → Array Expr → MetaM Expr) : MetaM Expr
+def ctorCase (e : Expr) (c : Name) (k : Array Expr → MetaM Expr) : MetaM Expr
+def unfoldOnce? (p : Expr) (unfolded : NameSet := {}) : MetaM (Option Expr)
+def propConstructor? (info : ConstantInfo) : Option Name
+def propFields? (p : Expr) : MetaM (Option Expr)
+def eraseProofs (hyps : Array Expr) (e : Expr) : MetaM Expr
+partial def boolOf (p : Expr) (unfolded : NameSet := {}) : MetaM Expr
+partial def ctorCounterexample (p : Expr) : MetaM (Option Expr)
+partial def existsOf (p : Expr) (unfolded : NameSet := {}) : MetaM (Option Expr)
+partial def memOf (x h : Expr) : MetaM (Option Expr)
+def decideOf (p : Expr) : MetaM Expr
+def resultOf (binders : Array Expr) (hyps : Array Expr) (concl : Expr) : MetaM Expr
+unsafe def evalSummaryImpl (e : Expr) : MetaM (Unit → IO Summary)
+opaque evalSummary (e : Expr) : MetaM (Unit → IO Summary)
+def runSummary (deadline : Nat) (e : Expr) : MetaM Summary
+partial def specialize (stmt : Expr) : MetaM Expr
+def runStatement (stmt : Expr) (count deadline : Nat) (onlyAll := false) : MetaM Outcome
+
+[Leanassay/Collect.lean]
+def moduleOf (env : Environment) (n : Name) : Name
+def isGenerated (env : Environment) (n : Name) : Bool
+def propDefsIn (mods : Array Name) : MetaM NameSet
+partial def unfoldHead (propDefs : NameSet) (e : Expr) : MetaM Expr
+partial def expandPropStructs (propDefs : NameSet) (e : Expr) : MetaM Expr
+def statementOf (propDefs : NameSet) (thm : Name) : MetaM Expr
+def mentionsAudited (propDefs : NameSet) (fns : Array Name) (stmt : Expr) : CoreM Bool
+def theoremsAbout (fns : Array Name) : MetaM (Array Name)
+def localInductives (roots : Array Name) (e : Expr) : CoreM (Array Name)
+partial def inductiveClosure (roots : Array Name) (es : Array Expr) : CoreM (Array Name)
+def recursiveArbitrary (ty : Name) : TermElabM (Option (Array Syntax))
+def boundaryGenerators : Array (Name × Name)
+def withBoundaryGenerators {α : Type} (x : CommandElabM α) : CommandElabM α
+def ensureInstances (ty : Name) : CommandElabM Unit
+
+[Leanassay/Command.lean]
+register_option assay.failOnHole : Bool (default false)
+register_option assay.timeout : Nat (default 30000)
+register_option assay.warnOnUntested : Bool (default false)
+register_option assay.verbose : Bool (default false)
+inductive Cell where
+  | killed (counterexample : List String)
+  | held
+  | untested
+  | skipped
+  deriving Inhabited, Repr, BEq
+def Cell.symbol : Cell → String
+inductive MutantVerdict where
+  | stillborn
+  | equivalent
+  | killed
+  | hole (theorem_ : String) (differs : List String)
+  | inconclusive
+  | timeout
+  | unwired
+  | error
+  deriving Inhabited, Repr, BEq
+abbrev Verdict' := MutantVerdict
+namespace Verdict'
+export MutantVerdict (stillborn equivalent killed hole inconclusive timeout unwired error)
+end Verdict'
+structure MutantResult where
+  mutant : Mutant
+  verdict : MutantVerdict
+  cells : Array Cell
+  reason : String := ""
+  ref? : Option Syntax := none
+  deriving Inhabited
+def formatNames (ns : Array Name) : String
+def lastComponents (n : Name) (k : Nat) : Name
+def fnLabel (fns : Array Name) (f : Name) : String
+def enoughTested (s : Summary) (minSatisfied : Nat) : Bool
+def reachableDependents (defs : Array (Name × Array Name)) (seeds : Array Name) : Array Name
+def dependentsOfMany (mods : Array Name) (fns : Array Name) : CoreM (Array Name)
+def dependentsOf (mods : Array Name) (f : Name) : CoreM (Array Name)
+def ownerOf (n : Name) : Name
+def chainTo (roots : Array Name) (stmts : Array Expr) (f : Name) : CoreM (Array Name)
+def renameText (renamed : Array Name) (text : String) (ns : Name := .anonymous) : CommandElabM String
+def substitute (env : Environment) (renamed : Array Name) (e : Expr) : Expr
+partial def appsOf (renamed : Array Name) (acc : Array Expr) (e : Expr) : Array Expr
+def differsUnder (renamed : Array Name) (stmt : Expr) : MetaM (Option Expr)
+def sameOutput (f : Name) : MetaM Expr
+def typeMismatch? (renamed : Array Name) : MetaM (Option String)
+def elabMutant (m : Mutant) (renamed : Array Name) (sources : Array (SourceFile × Syntax)) : CommandElabM (Option String)
+def unwiredUses (env : Environment) (renamed : Array Name) (replaced : Option Name) : Array (Name × Name)
+def mutantRef? (m : Mutant) : CommandElabM (Option Syntax)
+def pad (s : String) (w : Nat) : String
+def runClause (stmt : Expr) (count deadline : Nat) (onlyAll := false) : CommandElabM Outcome
+def countFor (samples maxSamples minSatisfied : Nat) (s : Summary) : Nat
+def cellOfOutcome (baseline mutantOutcome : Outcome) (minSatisfied : Nat) : Cell × Bool
+def verdictFromCells (cells : Array Cell) (timedOut : Bool) : Option MutantVerdict
+def verdictAfterCompare (differs : Option (String × List String)) (timedOut compared : Bool) : MutantVerdict
+def formatBaselineNote (o : Outcome) : String
+def baselineWarning? (label : String) (o : Outcome) : Option String
+def formatReport (clauseLabels : Array String) (baseline : Array Outcome) (results : Array MutantResult) (verbose := false) : String
+def mutantWarnings (f : Name) (results : Array MutantResult) (warnOnUntested : Bool) : Array String
+def collectWarnings (fns : Array Name) (clauseLabels : Array String) (baseline : Array Outcome) (results : Array MutantResult) (warnOnUntested := false) (copyErrors : Array (Name × String) := #[]) : Array String
+def holeMessages (results : Array MutantResult) : Array String
+def assay (fns : Array Name) (named : Option (Array Name)) (ref : Syntax) : CommandElabM Unit
+def constKindLabel : ConstantInfo → String
+syntax (name := assayCmd) "#assay " ident+ (" using " ident+)? : command
+def elabLeanassay : CommandElab
+
+[Leanassay/Mutant.lean]
+inductive Change where
+  | edits (es : Array Edit)
+  | replace (value : Expr)
+  deriving Inhabited
+structure Mutant where
+  fn : Name
+  label : String
+  change : Change
+  deriving Inhabited
+def constantsOf (ty : Expr) : MetaM (Array (String × Expr))
+def replacements (fn : Name) : MetaM (Array (String × Expr))
+def swaps : List (String × List String)
+def identSwaps : List (String × String)
+def operandSwaps : List String
+partial def bodyOf (cmd : Syntax) : Option Syntax
+def oneLine (s : String) : String
+def posOf (src : SourceFile) (p : String.Pos.Raw) : String
+def short (s : String) : String
+def replaceNode (stx : Syntax) (replacement : String) : Option Edit
+partial def isWildcard (pat : Syntax) : Bool
+def armMutants (src : SourceFile) (fn : Name) (alts : Array Syntax) : Array Mutant
+partial def editMutants (src : SourceFile) (fn : Name) (cmd : Syntax) : Array Mutant
+
+[Leanassay/Runtime.lean]
+inductive Verdict where
+  | discarded
+  | held
+  | broke
+  deriving Repr, BEq, Inhabited
+def verdict (hyps : Bool) (concl : Unit → Bool) : Verdict
+axiom assumed (p : Prop) : p
+structure Summary where
+  held : Nat := 0
+  discarded : Nat := 0
+  generationFailures : Nat := 0
+  counterexample : Option (List String) := none
+  exhaustive : Bool := false
+  timedOut : Bool := false
+  deriving Repr, BEq, Inhabited
+def showValue {α : Type} [Repr α] (a : α) : String
+def showBinder {α : Type} [Repr α] (name : String) (a : α) : String
+def Summary.add (s : Summary) (v : Verdict) (shown : Thunk (List String)) : Summary
+def Summary.stopped : Summary
+def isolated (deadline : Nat) (run : Unit → IO Summary) : IO Summary
+def runAll (inputs : List (Unit → Verdict × Thunk (List String))) (deadline : Nat) : IO Summary
+def runRandom (gen : Gen (Verdict × Thunk (List String))) (count maxSize seed deadline : Nat) : IO Summary
+def sample (α : Type) [SampleableExt α] : Gen α
+
+[Leanassay/Sample.lean]
+instance (priority := low) exceptDecidableEq [DecidableEq ε] [DecidableEq α] : DecidableEq (Except ε α)
+def wideChars : List Char
+@[reducible] def charArbitrary : Arbitrary Char
+@[reducible] def uint8Arbitrary : Arbitrary UInt8
+@[reducible] def uint16Arbitrary : Arbitrary UInt16
+@[reducible] def uint32Arbitrary : Arbitrary UInt32
+@[reducible] def uint64Arbitrary : Arbitrary UInt64
+@[reducible] def bitVecArbitrary (n : Nat) : Arbitrary (BitVec n)
+instance (priority := low) finArbitrary : Arbitrary (Fin n)
+instance (priority := low) finShrinkable : Shrinkable (Fin n)
+def floorFuel : Nat
+def Gen.step {α : Type} (gen : Nat → Gen α) (fuel : Nat) : Gen α
+def Gen.retry {α : Type} (n : Nat) (x : Gen α) : Gen α
+def Gen.direct {α : Type} (k : Nat) (x : Gen α) : Gen α
+def Gen.nested {α : Type} (x : Gen α) : Gen α
+def Gen.pick {α : Type} (leaves recursive : Array (Gen α)) : Gen α
+
+[Leanassay/Source.lean]
+structure SourceFile where
+  text : String
+  commands : Array Syntax
+  deriving Inhabited
+def resolveSourceFromOLean (olean : System.FilePath) (mod : Name) : Option System.FilePath
+def sourcePathOf (mod : Name) : IO System.FilePath
+def parseSource (fileName text : String) : CommandElabM SourceFile
+def sourceOf (n : Name) : CommandElabM SourceFile
+def isSuffixOf (p q : Name) : Bool
+partial def declIdsOf (stx : Syntax) : Array Name
+def commandDeclares (cmd : Syntax) (n : Name) : Bool
+def commandOf (src : SourceFile) (n : Name) : CommandElabM Syntax
+def declarationOf (src : SourceFile) (cmd : Syntax) (n : Name) : CommandElabM Syntax
+def textOf (src : SourceFile) (stx : Syntax) : String
+structure Edit where
+  start : String.Pos.Raw
+  stop : String.Pos.Raw
+  replacement : String
+  deriving Inhabited
+def applyEdits (text : String) (start stop : String.Pos.Raw) (edits : Array Edit) : String
+def suffixed (n : Name) (suffix : String) : Name
+def mutantSuffix : String
+def mutantName (env : Environment) (n : Name) : Name
+def mayRefer (renamed : Array Name) (written : Name) (existsOtherConst : Name → Bool := fun _ => false) : Bool
+partial def renameEdits (renamed : Array Name) (suffix : String) (stx : Syntax) (existsOtherConst : Name → Bool := fun _ => false) : Array Edit
+def declNamespace (cmd : Syntax) (n : Name) : Name
+def activeContextBefore (src : SourceFile) (cmd : Syntax) : Array String
+def wrap (src : SourceFile) (cmd : Syntax) (ns : Name) (body : String) : String
+partial def elabText (text : String) : CommandElabM (Option String)
+
+[Leanassay/Witness.lean]
+structure Witness {α : Sort u} (spec : α → Prop) (impl mutant : α) : Prop where
+  holds : spec impl
+  differs : ¬ spec mutant
+syntax "#assay_witness " ident " : " term ", " term ", " term (" := " term)? : command
