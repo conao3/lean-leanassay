@@ -111,7 +111,9 @@ For `#assay f g …`:
      branches of an `if`.
 4. Each broken version is elaborated next to the original under a new name, together with the
    definitions between it and the theorems: those the statements reach that call it, directly or
-   through each other, in any module of the same package. Versions that don't typecheck, or whose
+   through each other, in any module of the same package. For a whole replacement in a
+   `mutual` block, the other members are elaborated together with calls redirected to the
+   replacement. Body edits are elaborated with the entire block. Versions that don't typecheck, or whose
    type is no longer the original's, are counted as `stillborn`. The function is also elaborated once
    without any change; if that fails, a warning says so, because the edits of its body are then
    stillborn for lack of their context (such as a `local notation`) and not for what they change.
@@ -179,6 +181,35 @@ without recursive fields is picked, or the containers come out empty. This cover
 inductive types and recursive structures, for which plausible's derived generator draws the
 container at the full size at every level and doesn't stop.
 
+## Proving that a specification rejects a mutant
+
+`#assay_witness name : spec, implementation, mutant` declares a theorem of type
+`Leanassay.Witness spec implementation mutant`. The specification takes an implementation
+and returns a proposition. The theorem has two projections, `name.holds : spec implementation`
+and `name.differs : ¬ spec mutant`. No generator, sampling or equality test on functions is needed.
+
+```lean
+import Leanassay
+
+def step (n : Nat) : Option Nat := some (n + 1)
+def stuck (n : Nat) : Option Nat := some n
+
+def atZero (f : Nat → Option Nat) := f 0 = some 1
+#assay_witness observed : atZero, step, stuck
+
+def alwaysSteps (f : Nat → Option Nat) := ∀ n, f n = some (n + 1)
+#assay_witness allInputs : alwaysSteps, step, stuck := by
+  constructor
+  case holds => intro n; rfl
+  case differs => intro h; exact observed.differs (h 0)
+```
+
+Without a proof, Lean tries reflexivity and kernel reduction of decidable goals.
+For a universal specification you can supply a proof with `:= ⟨holds, differs⟩` or a tactic
+block. In the example, one observation at zero refutes the universal claim for `stuck`.
+The kernel checks the theorem and the command rejects axiom dependencies other than
+`propext`, `Classical.choice` and `Quot.sound`.
+
 ## Options
 
 | Option | Default | Meaning |
@@ -226,9 +257,6 @@ container at the full size at every level and doesn't stop.
   Lean's deriving handler for `DecidableEq` doesn't apply to it, so a broken version that returns
   such a type and holds every column is `untested` unless the statements also mention a function
   with a comparable output, or you declare `DecidableEq` for the type.
-- For a function of a `mutual` block replaced whole by a wrong one, the other functions of the
-  block are not elaborated around the replacement, so a column that mentions one of them shows
-  `?`. The edits of its body are elaborated with the whole block and run on every column.
 - Without `using`, the theorems about a function are those that mention it or a definition whose
   compiled body calls it. Structural recursion compiles the calls between the functions of a
   `mutual` block away, so a theorem that mentions only another function of the block is not

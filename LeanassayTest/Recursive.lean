@@ -15,18 +15,18 @@ columns := fun _ => zero                                                        
 columns: 11:29: | .relation _ children => columnsOf children ↦ 1                         ·   ✗   -   -   -    killed
 columns: 10:18: 1 ↦ 2                                                                    ✗   ·   -   -   -    killed
 columns: 10:18: 1 ↦ 0                                                                    ✗   ·   -   -   -    killed
-columnsOf := fun _ => default                                                            ?   ?   -   -   -    untested
-columnsOf := fun _ => zero                                                               ?   ?   -   -   -    untested
+columnsOf := fun _ => default                                                            ·   ✗   -   -   -    killed
+columnsOf := fun _ => zero                                                               ·   ✗   -   -   -    killed
 columnsOf: 15:21: | node :: rest => node.columns + columnsOf rest ↦ 0                    ·   ✗   -   -   -    killed
 columnsOf: 14:11: 0 ↦ 1                                                                  ·   ·   -   -   -    HOLE
 columnsOf: 15:34: + ↦ -                                                                  ·   ✗   -   -   -    killed
-depth := fun _ => default                                                                -   -   ?   ✗   -    killed
-depth := fun _ => zero                                                                   -   -   ?   ✗   -    killed
+depth := fun _ => default                                                                -   -   ·   ✗   -    killed
+depth := fun _ => zero                                                                   -   -   ·   ✗   -    killed
 depth: 34:39: + ↦ -                                                                      -   -   ·   ✗   -    killed
 depth: 34:41: 1 ↦ 2                                                                      -   -   ·   ·   -    HOLE
 depth: 34:41: 1 ↦ 0                                                                      -   -   ·   ✗   -    killed
-depthOf := fun _ => default                                                              -   -   ?   ?   -    untested
-depthOf := fun _ => zero                                                                 -   -   ?   ?   -    untested
+depthOf := fun _ => default                                                              -   -   ✗   ✗   -    killed
+depthOf := fun _ => zero                                                                 -   -   ✗   ✗   -    killed
 depthOf: 38:26: | selection :: rest => max selection.depth (depthOf rest) ↦ 0            -   -   ✗   ✗   -    killed
 depthOf: 37:11: 0 ↦ 1                                                                    -   -   ·   ·   -    HOLE
 depthOf: 38:26: max ↦ min                                                                -   -   ✗   ✗   -    killed
@@ -34,7 +34,7 @@ mirror := fun _ => leaf                                                         
 mirror := fun x => x                                                                     -   -   -   -   ·    HOLE
 mirror: 69:31: | .node left value right => .node right.mirror value left.mirror ↦ .leaf  -   -   -   -   ✗    killed
 
-27 mutants: 15 killed, 4 holes, 4 untested, 0 equivalent, 0 timed out, 4 stillborn, 0 unwired, 0 errors
+27 mutants: 19 killed, 4 holes, 0 untested, 0 equivalent, 0 timed out, 4 stillborn, 0 unwired, 0 errors
 ---
 warning: hole: `columnsOf: 14:11: 0 ↦ 1` satisfies every theorem but changes the output on an input that satisfies the hypotheses of columns_relation: table := "", node := Forms.Recursive.Node.column "", rest := []
 ---

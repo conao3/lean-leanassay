@@ -295,8 +295,8 @@ def elabMutant (m : Mutant) (renamed : Array Name) (sources : Array (SourceFile 
     CommandElabM (Option String) := do
   let env ← getEnv
   let (src, cmd) := sources[0]!
-  match m.change with
-  | .replace value =>
+  let edits? ← match m.change with
+  | .replace value => do
     let info ← getConstInfo m.fn
     try
       liftCoreM <| addAndCompile <| .defnDecl {
@@ -305,7 +305,18 @@ def elabMutant (m : Mutant) (renamed : Array Name) (sources : Array (SourceFile 
     catch e =>
       if e.isInterrupt then throw e
       return some (← e.toMessageData.toString)
-  | .edits es =>
+    -- The replacement is a closed definition. Keep the other members together so they
+    -- can recurse into one another and resolve calls to the installed replacement.
+    if cmd.isOfKind ``Parser.Command.mutual && cmd[1].getNumArgs > 1 then
+      let decl ← declarationOf src cmd m.fn
+      let some edit := replaceNode decl ""
+        | throwError "no source position for {m.fn}"
+      if decl == cmd then throwError "cannot locate {m.fn} in its mutual block"
+      pure (some #[edit])
+    else
+      pure none
+  | .edits es => pure (some es)
+  if let some es := edits? then
     let some s := cmd.getPos? | throwError "no source position for {m.fn}"
     let some e := cmd.getTailPos? | throwError "no source position for {m.fn}"
     let ns := declNamespace cmd m.fn
