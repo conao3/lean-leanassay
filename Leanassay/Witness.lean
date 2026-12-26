@@ -1,5 +1,5 @@
 import Lean
-import Leanassay.Runtime
+import Leanassay.Refute
 
 open Lean Elab Command
 
@@ -11,7 +11,8 @@ structure Witness {α : Sort u} (spec : α → Prop) (impl mutant : α) : Prop w
   differs : ¬ spec mutant
 
 /-- Declare a theorem distinguishing two implementations without running a sampler.
-Supply a proof of both fields with `:= ⟨..., ...⟩` or let Lean try reduction. -/
+Supply a proof of both fields with `:= ⟨..., ...⟩`, or let Lean try reduction, then `assay_holds`
+for the implementation and a search for a counterexample with `assay_refute` for the mutant. -/
 syntax "#assay_witness " ident " : " term ", " term ", " term (" := " term)? : command
 
 elab_rules : command
@@ -24,6 +25,8 @@ elab_rules : command
           | decide +kernel
           | (simp only [$spec:term] <;> decide +kernel)
           | (intros; rfl)
+          | assay_refute
+          | assay_holds
           | fail "could not synthesize witness field, supply a proof with :=")
     let ns ← getCurrNamespace
     let name := if (`_root_).isPrefixOf id.getId then id.getId.replacePrefix `_root_ .anonymous

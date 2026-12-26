@@ -8,6 +8,9 @@ theorems about them.
 - `Leanassay/Runtime.lean`: the values a check returns, the `Leanassay.assumed` hypothesis axiom, the loops that run a check (random or exhaustive), and the thread that isolates a run from its caller.
 - `Leanassay/Sample.lean`: low-priority `DecidableEq (Except ε α)`, boundary generators for `Char` and fixed-width unsigned types (definitions, not instances), instances for `Fin n`, and generator components for recursive types.
 - `Leanassay/Check.lean`: a theorem as clauses, and a clause as a generated, evaluated check.
+- `Leanassay/DecEq.lean`: decidable equality for nested inductive types.
+- `Leanassay/Refute.lean`: the `assay_refute` and `assay_holds` tactics.
+- `Leanassay/Witness.lean`: `Witness` and the `#assay_witness` command.
 - `Leanassay/Collect.lean`: the theorems about the audited functions, the instances their types need, and the exchange of plausible's instances for the boundary generators.
 - `Leanassay/Source.lean`: the source of a declaration, and elaborating an edited copy under a new name.
 - `Leanassay/Mutant.lean`: the ways a function is broken.

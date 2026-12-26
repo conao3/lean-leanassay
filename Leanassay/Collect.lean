@@ -1,5 +1,6 @@
 import Lean
 import Leanassay.Check
+import Leanassay.DecEq
 
 /-!
 Finding the theorems about the audited functions, and giving the types they quantify over the
@@ -203,7 +204,7 @@ def recursiveArbitrary (ty : Name) : TermElabM (Option (Array Syntax)) := do
         ⟨$(genOf t) Leanassay.floorFuel⟩))
   if !recursive then return none
   let some instCmd := inst | return none
-  if (← getEnv).contains (ty ++ `assayArbitrary) then return some #[instCmd]
+  if (← getEnv).contains ((← getCurrNamespace) ++ ty ++ `assayArbitrary) then return some #[instCmd]
   return some #[← `(mutual $defs:command* end), instCmd]
 
 /-- plausible's instances and the generators that `#assay` uses in their place, which also draw the
@@ -232,8 +233,8 @@ def withBoundaryGenerators {α : Type} (x : CommandElabM α) : CommandElabM α :
 
 open TSyntax.Compat in
 /-- Gives a type that lacks them `Repr`, `DecidableEq`, `Arbitrary` and `Shrinkable`: the deriving
-handler's instance where one applies, and for the `Arbitrary` of a recursive type the generator of
-`recursiveArbitrary`. A type left without an instance makes the checks that need it not executable,
+handler's instance where one applies, for the `Arbitrary` of a recursive type the generator of
+`recursiveArbitrary`, and for the `DecidableEq` of a nested type `nestedDecidableEq`. A type left without an instance makes the checks that need it not executable,
 which the report says. -/
 def ensureInstances (ty : Name) : CommandElabM Unit := do
   let id := mkIdent ty
@@ -253,24 +254,30 @@ def ensureInstances (ty : Name) : CommandElabM Unit := do
     catch e =>
       if e.isInterrupt then throw e
       return true
-  let arbitrary ← match ← liftTermElabM (recursiveArbitrary ty) with
-    | some cmds => pure (cmds.map (⟨·⟩ : Syntax → Command))
-    | none => pure #[← `(deriving instance Plausible.Arbitrary for $id)]
+  let orDerive (cls : Name) (cmds? : TermElabM (Option (Array Syntax))) :
+      CommandElabM (Array Command) := do
+    match ← liftTermElabM cmds? with
+    | some cmds => return cmds.map (⟨·⟩ : Syntax → Command)
+    | none => return #[← `(deriving instance $(mkCIdent cls):ident for $id)]
   let shrinkCmd ← liftTermElabM do
     let argNames ← Deriving.mkInductArgNames ti
     let binders ← Deriving.mkImplicitBinders argNames
     let target ← Deriving.mkInductiveApp ti argNames
     `(instance $binders:implicitBinder* : Plausible.Shrinkable $target := {})
   for (cls, cmds) in [
-      (``Repr, #[← `(deriving instance Repr for $id)]),
-      (``DecidableEq, #[← `(deriving instance DecidableEq for $id)]),
-      (``Plausible.Arbitrary, arbitrary),
-      (``Plausible.Shrinkable, #[shrinkCmd])] do
+      (``Repr, orDerive ``Repr (pure none)),
+      (``DecidableEq, orDerive ``DecidableEq (nestedDecidableEq ty)),
+      (``Plausible.Arbitrary, orDerive ``Plausible.Arbitrary (recursiveArbitrary ty)),
+      (``Plausible.Shrinkable, pure #[shrinkCmd])] do
     if ← missing cls then
       let before := (← get).messages
       let env ← getEnv
       modify fun s => { s with messages := {} }
-      cmds.forM elabCommand
+      try
+        (← cmds).forM elabCommand
+      catch e =>
+        if e.isInterrupt then throw e
+        logException e
       if (← get).messages.hasErrors then setEnv env
       modify fun s => { s with messages := before }
 

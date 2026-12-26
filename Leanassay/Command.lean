@@ -114,6 +114,18 @@ def fnLabel (fns : Array Name) (f : Name) : String := Id.run do
 def enoughTested (s : Summary) (minSatisfied : Nat) : Bool :=
   s.held > 0 && (s.exhaustive || s.held ≥ minSatisfied)
 
+/-- The constants that a definition uses, with the calls between the functions of a recursive
+`mutual` block as written: compiling structural recursion replaces them with a recursor. -/
+def usedConstantsOf (env : Environment) (d : DefinitionVal) : Array Name :=
+  let source? :=
+    ((Structural.eqnInfoExt.find? env d.name).map (·.value)) <|>
+    ((WF.eqnInfoExt.find? env d.name).map (·.value)) <|>
+    ((PartialFixpoint.eqnInfoExt.find? env d.name).map (·.value))
+  let compiled := d.value.getUsedConstants
+  match source? with
+  | some source => source.getUsedConstants.foldl (fun acc c => if acc.contains c then acc else acc.push c) compiled
+  | none => compiled
+
 /-- Transitive reverse-dependency closure from `seeds` over `(decl, usedConstants)` pairs,
 excluding internal detail names unless explicitly included in `seeds`. -/
 def reachableDependents (defs : Array (Name × Array Name)) (seeds : Array Name) : Array Name := Id.run do
@@ -146,7 +158,7 @@ def dependentsOfMany (mods : Array Name) (fns : Array Name) : CoreM (Array Name)
   let defs := env.constants.fold (init := #[]) fun acc n info =>
     match info with
     | .defnInfo d =>
-      if modSet.contains (moduleOf env n) then acc.push (n, d.value.getUsedConstants) else acc
+      if modSet.contains (moduleOf env n) then acc.push (n, usedConstantsOf env d) else acc
     | _ => acc
   return reachableDependents defs fns
 
@@ -184,7 +196,7 @@ def chainTo (roots : Array Name) (stmts : Array Expr) (f : Name) : CoreM (Array 
     let some (.defnInfo d) := env.find? c | continue
     if !roots.contains (moduleOf env c).getRoot then continue
     let o := ownerOf c
-    for u in d.value.getUsedConstants do
+    for u in usedConstantsOf env d do
       let ou := ownerOf u
       if ou != o && isDef ou then edges := edges.insert o ((edges.getD o {}).insert ou)
       if !seen.contains u then stack := stack.push u

@@ -76,7 +76,7 @@ Run `#assay` in a file of its own: it derives the instances it needs (`Repr`, `D
 plausible's `Arbitrary` and `Shrinkable`) for the types of the audited package that the statements
 use, and for the types of their fields first, where a deriving handler applies; those instances
 stay in that file. For a recursive type it writes the `Arbitrary` generator itself (see
-[What it checks](#what-it-checks)).
+[What it checks](#what-it-checks)), and for a nested one the `DecidableEq` instance too.
 
 ## What it checks
 
@@ -181,6 +181,10 @@ without recursive fields is picked, or the containers come out empty. This cover
 inductive types and recursive structures, for which plausible's derived generator draws the
 container at the full size at every level and doesn't stop.
 
+Lean's deriving handler for `DecidableEq` refuses nested inductive types. For them `#assay` writes
+one structurally recursive function for the type and one for each container it is nested in, so that
+outputs such as a syntax tree with `children : List Node` can be compared.
+
 ## Proving that a specification rejects a mutant
 
 `#assay_witness name : spec, implementation, mutant` declares a theorem of type
@@ -198,15 +202,29 @@ def atZero (f : Nat → Option Nat) := f 0 = some 1
 #assay_witness observed : atZero, step, stuck
 
 def alwaysSteps (f : Nat → Option Nat) := ∀ n, f n = some (n + 1)
-#assay_witness allInputs : alwaysSteps, step, stuck := by
-  constructor
-  case holds => intro n; rfl
-  case differs => intro h; exact observed.differs (h 0)
+#assay_witness allInputs : alwaysSteps, step, stuck
+
+def tick : StateM Nat Nat := do let n ← get; set (n + 1); return n
+def peek : StateM Nat Nat := get
+def advances (m : StateM Nat Nat) := ∀ s, (m.run s).2 = s + 1
+#assay_witness monadic : advances, tick, peek
 ```
 
-Without a proof, Lean tries reflexivity and kernel reduction of decidable goals.
-For a universal specification you can supply a proof with `:= ⟨holds, differs⟩` or a tactic
-block. In the example, one observation at zero refutes the universal claim for `stuck`.
+Without a proof, Lean tries reflexivity and kernel reduction of decidable goals, and then two
+tactics, which you can also use in a proof of your own:
+
+- `assay_refute` proves `¬ spec mutant` for a specification over infinite types. It puts small
+  closed terms in place of the binders, in a fixed order and without a generator, until the kernel
+  evaluates an instance to false: numbers near 0 and near the literals of the specification and the
+  mutant, constructor applications, and the identity and constant functions. An equation between
+  functions, such as two `StateM` actions, is refuted at an argument, and one between constructor
+  applications without decidable equality at a field. It stops after `assay.witnessTries` instances.
+- `assay_holds` proves `spec implementation` by unfolding the definitions and calling `simp`,
+  `omega` and `grind`. It does no induction, so a universal claim about a recursive function
+  usually needs a proof.
+
+When one of them fails, supply a proof with `:= ⟨holds, differs⟩` or a tactic block, such as
+`:= ⟨step_correct, by assay_refute⟩`.
 The kernel checks the theorem and the command rejects axiom dependencies other than
 `propext`, `Classical.choice` and `Quot.sound`.
 
@@ -221,6 +239,7 @@ The kernel checks the theorem and the command rejects axiom dependencies other t
 | `assay.maxSize` | 30 | bound of the sizes passed to the generators: input `i` of `n` (from 0) has size `i * maxSize / n`, rounded down, so the largest is just below it |
 | `assay.seed` | 0 | seed of the random inputs |
 | `assay.timeout` | 30000 | milliseconds a broken version may spend running the columns, and each column on the original functions |
+| `assay.witnessTries` | 512 | instances of a specification that `assay_refute` evaluates before it gives up |
 | `assay.failOnHole` | false | report holes as errors, so that `lake build` fails |
 | `assay.warnOnUntested` | false | warn about the broken versions reported as `untested` |
 | `assay.verbose` | false | also show the `equivalent` and `stillborn` versions in the table, with the first error of each stillborn one |
@@ -253,14 +272,11 @@ The kernel checks the theorem and the command rejects axiom dependencies other t
   universes to 0, and its instance binders to the instances of `Int`.
 - Random inputs only show that no counterexample was found among the inputs tried. "Equivalent"
   means the same output on every input tried.
-- The outputs of a nested inductive type (one with a field such as `List Node`) are not compared:
-  Lean's deriving handler for `DecidableEq` doesn't apply to it, so a broken version that returns
-  such a type and holds every column is `untested` unless the statements also mention a function
-  with a comparable output, or you declare `DecidableEq` for the type.
-- Without `using`, the theorems about a function are those that mention it or a definition whose
-  compiled body calls it. Structural recursion compiles the calls between the functions of a
-  `mutual` block away, so a theorem that mentions only another function of the block is not
-  found: audit the functions of the block in one `#assay`, or name the theorems with `using`.
+- The outputs of a type that holds functions (such as `next : Nat → Node`) are not compared,
+  because it has no decidable equality, so a broken version that returns such a type and holds every
+  column is `untested` unless the statements also mention a function with a comparable output.
+- Without `using`, the theorems about a function are those that mention it or a definition that
+  calls it, directly or through other definitions, including the functions of its `mutual` block.
 - The broken versions are elaborated from the source text, with the `open`, `universe` and
   `variable` commands in scope at the declaration.
 - Lean cannot stop a computation from outside, so an input that is abandoned at `assay.timeout` keeps
@@ -303,7 +319,8 @@ overrides (`SamplerOverrides.lean`), prefixed theorem names (`Prefixed.lean`), o
 decidable equality or with noncomputable equality (`Uncompared.lean`, `UntestableCompare.lean`),
 non-executable statements (`Untestable.lean`), zero-kill theorems (`ZeroKill.lean`), and baseline
 warning, scope, renaming, and boundary regression cases (`Diagnostics.lean`), and `Arbitrary`
-instances that win over the boundary generators (`GeneratorPriority.lean`).
+instances that win over the boundary generators (`GeneratorPriority.lean`), and functions that
+return nested inductive types (`Nested.lean`).
 `Examples/Verina/A35.lean` is the
 task `verina_advanced_35` of [VERINA](https://github.com/sunblaze-ucb/verina) at commit `66b3ce5`,
 without its benchmark markers.
