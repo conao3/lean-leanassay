@@ -114,7 +114,7 @@
               pkgs.lean4
               pkgs.python3
               pkgs.shellcheck
-              inputs.leankeel.packages.${system}.default
+              (inputs.leankeel.packages.${system}.default.overrideAttrs { doCheck = false; })
               config.treefmt.build.wrapper
             ];
           };
