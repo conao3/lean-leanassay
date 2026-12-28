@@ -23,7 +23,7 @@ theorems about them.
 
 ## Conventions
 
-- Lean 4.35.0 (`lean-toolchain`), plausible `v4.35.0`.
+- Lean 4.37.1 (`lean-toolchain`), plausible `v4.35.0`.
 - A run must be reproducible: the seed is fixed, the number of inputs is fixed by the options, and the
   report does not depend on timing. `assay.timeout` only stops runs that don't terminate, and a run it
   stops reports no counts.
